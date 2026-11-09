@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
+import {redirectId} from './canonical-lead-identity.mjs';
+export {redirectId} from './canonical-lead-identity.mjs';
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const text=x=>typeof x==='string'?x.trim().replace(/\s+/g,' '):'';
 const normalize=x=>text(x).toLowerCase();
 function ionwaveRecord(payload){try{const u=new URL(payload.source_url);return u.protocol==='https:'&&/(^|\.)ionwave\.net$/i.test(u.hostname)&&u.pathname==='/PublicDetail.aspx';}catch{return false;}}
 export const identityPolicy='county-ionwave-solicitation-v1';
-export function redirectId(lead){return lead?.payload?.canonical_redirect?.policy===identityPolicy?lead.payload.canonical_redirect.lead_id:null;}
 
 // Source-specific published grammar, not a fuzzy title or arbitrary suffix match.
 // Keep the captured display number and evidence intact.

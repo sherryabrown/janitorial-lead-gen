@@ -110,6 +110,7 @@ export function reconcile(snapshot,runs) {
 
 const literal=v=>`'${JSON.stringify(v).replaceAll("'","''")}'::jsonb`;
 export function reconciliationSql(m,{schema='public',transaction=true}={}) {
+  const identityScope=[...(m.county_identity_scope??[]),...(m.sam_identity_scope??[])];
   if(!['public','procurement_test'].includes(schema)||typeof transaction!=='boolean')throw new Error('Unsupported reconciliation target');
   // Existing dedicated columns may intentionally differ from older payload facts. Evidence-only merges must not resync them.
   const preserved=['title','agency','source_url','solicitation_number','award_number','publication_date','response_deadline',
@@ -119,7 +120,7 @@ ${transaction?'begin;':''}
 set local lock_timeout='10s';
 set local statement_timeout='90s';
 lock table ${schema}.procurement_leads,${schema}.procurement_intake_items,${schema}.procurement_intake_leads,${schema}.procurement_request_leads in share row exclusive mode;
-create temporary table reconciliation_manifest on commit drop as select ${literal(m)} as data;
+create temporary table reconciliation_manifest on commit drop as select ${literal({...m,identity_scope:identityScope})} as data;
 create temporary table lead_delta on commit drop as select * from jsonb_to_recordset((select data->'records' from reconciliation_manifest))
  as x(id uuid,source_id uuid,external_id text,expected_payload jsonb,expected_search_term text,payload jsonb,search_term_used text,identity text,piid text);
 create temporary table intake_delta on commit drop as select * from jsonb_to_recordset((select data->'decisions' from reconciliation_manifest))
@@ -129,16 +130,16 @@ begin
  if not exists(select 1 from ${schema}.procurement_search_requests where id='${m.request_id}') then raise exception 'Missing pilot request'; end if;
  if exists(select 1 from jsonb_each_text((select data->'sources' from reconciliation_manifest)) s
    where not exists(select 1 from ${schema}.procurement_sources p where p.id=s.value::uuid and p.code=s.key)) then raise exception 'Source registry changed'; end if;
-${m.county_identity_scope?.length?` -- Full bounded source identity baselines prevent a competing alias/new ID from
+${identityScope.length?` -- Full bounded source identity baselines prevent a competing alias/new ID from
  -- slipping between planning and the serialized canonical write. Replay accepts
  -- only this manifest's exact resulting payloads; sales fields are never compared/written.
- if exists(select 1 from jsonb_array_elements(coalesce((select data->'county_identity_scope' from reconciliation_manifest),'[]'::jsonb)) s
+ if exists(select 1 from jsonb_array_elements(coalesce((select data->'identity_scope' from reconciliation_manifest),'[]'::jsonb)) s
    join ${schema}.procurement_leads l on l.source_id=(s->>'source_id')::uuid
    where not exists(select 1 from jsonb_array_elements(s->'leads') b where (b->>'id')::uuid=l.id and b->'payload'=l.payload)
     and not exists(select 1 from lead_delta d where d.id=l.id and d.payload=l.payload))
- or exists(select 1 from jsonb_array_elements(coalesce((select data->'county_identity_scope' from reconciliation_manifest),'[]'::jsonb)) s,
+ or exists(select 1 from jsonb_array_elements(coalesce((select data->'identity_scope' from reconciliation_manifest),'[]'::jsonb)) s,
    lateral jsonb_array_elements(s->'leads') b where not exists(select 1 from ${schema}.procurement_leads l where l.id=(b->>'id')::uuid))
- then raise exception 'County solicitation identity baseline changed'; end if;
+ then raise exception 'Solicitation identity baseline changed'; end if;
 `:''} if exists(select 1 from lead_delta d left join ${schema}.procurement_leads l using(source_id,external_id)
    where (l.id is null and d.expected_payload is not null) or (l.id is not null and (l.id<>d.id or not (
      (l.payload is not distinct from d.expected_payload and l.search_term_used is not distinct from d.expected_search_term)
@@ -155,7 +156,7 @@ ${m.county_identity_scope?.length?` -- Full bounded source identity baselines pr
          and exists(select 1 from ${schema}.procurement_leads l join lead_delta x on l.id=x.id where l.id=d.lead_id and l.payload=x.payload
            and l.search_term_used is not distinct from x.search_term_used)))) then raise exception 'Intake baseline changed'; end if;
  if exists(select 1 from intake_delta d join ${schema}.procurement_intake_leads k on k.intake_id=(d.intake->>'id')::uuid
-   where ${m.county_identity_scope?.length?`(k.lead_id<>d.lead_id and not exists(select 1 from ${schema}.procurement_leads alias where alias.id=k.lead_id and alias.payload->'canonical_redirect'->>'policy'='county-ionwave-solicitation-v1' and alias.payload->'canonical_redirect'->>'lead_id'=d.lead_id::text))`:'k.lead_id<>d.lead_id'} or (jsonb_array_length(d.expected_links)>0 and not d.expected_links @> jsonb_build_array(to_jsonb(k))))
+   where ${identityScope.length?`(k.lead_id<>d.lead_id and not exists(select 1 from ${schema}.procurement_leads alias where alias.id=k.lead_id and alias.payload->'canonical_redirect'->>'policy' in ('county-ionwave-solicitation-v1','sam-solicitation-v1') and alias.payload->'canonical_redirect'->>'lead_id'=d.lead_id::text))`:'k.lead_id<>d.lead_id'} or (jsonb_array_length(d.expected_links)>0 and not d.expected_links @> jsonb_build_array(to_jsonb(k))))
    or exists(select 1 from intake_delta d cross join lateral jsonb_array_elements(d.expected_links) k
      where not exists(select 1 from ${schema}.procurement_intake_leads l where to_jsonb(l)=k)) then raise exception 'Intake links changed'; end if;
  if exists(select 1 from intake_delta d where d.request_reason is not null and d.expected_request is not null

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {build} from 'esbuild';
 import ts from 'typescript';
 import { execFileSync } from 'node:child_process';
-const compile=async p=>import('data:text/javascript;base64,'+Buffer.from(ts.transpileModule(readFileSync(p,'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString('base64'));
+const compile=async p=>{const result=await build({entryPoints:[p],bundle:true,write:false,platform:'node',format:'esm',target:'es2022'});return import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));};
 const {mapProcurementLead,mapProcurementSource}=await compile('src/lib/procurement.ts');
 test('API endpoints and unresolved fallback links are not project-name links',()=>{
  const lead={id:'link',source_id:'source',payload:{title:'Project',source_url:'https://api.usaspending.gov/search'},source_url:'https://api.usaspending.gov/search'};

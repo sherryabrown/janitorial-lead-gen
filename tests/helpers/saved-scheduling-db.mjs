@@ -5,7 +5,7 @@ import {persistRunResult} from '../../scripts/lib/persisted-run-results.mjs';
 import {persistCapabilityReadiness} from '../../scripts/lib/persisted-capability-readiness.mjs';
 export const savedReadMigrations=[
  '20261104000100_persisted_run_results.sql','20261104000200_saved_scheduling_reads.sql','20261104000300_scheduling_read_api.sql',
- '20261104000400_saved_schedule_analytics.sql','20261104000500_saved_reporting_status.sql','20261104000600_saved_source_read_inputs.sql','20261104000700_saved_source_setup.sql','20261104000800_saved_run_presentation.sql','20261105000100_bound_saved_reporting_work.sql'];
+ '20261104000400_saved_schedule_analytics.sql','20261104000500_saved_reporting_status.sql','20261104000600_saved_source_read_inputs.sql','20261104000700_saved_source_setup.sql','20261104000800_saved_run_presentation.sql','20261105000100_bound_saved_reporting_work.sql','20261106000100_sam_solicitation_canonical_reads.sql'];
 export async function verifySavedSchedulingReads({pool,db,api,user,admin,userToken,adminToken}){
  assert.equal(pool.options.host,'127.0.0.1');
  // The preceding stale-token test intentionally downgraded this fixture Admin.
@@ -56,5 +56,6 @@ export async function verifySavedSchedulingReads({pool,db,api,user,admin,userTok
  assert.equal((await api('rpc/procurement_scheduling_read',userToken,{p_read:'analytics',p_filters:{run,period:'all'}})).status,400,'Chained/cyclic canonical identity fails closed');
  await pool.query("update procurement_triggers set state='running' where id=$1",[run]);
  const active=await call('run',run,{projection:'progress'});assert.equal(active.progress_only,true);assert.equal(active.state,'running');assert.equal(active.reporting_pending,true);
+ await pool.query("update procurement_leads set payload=payload-'canonical_redirect' where id=any($1)",[[lead,survivor]]);
  return {native_roles:true,source_setup:true,member_count_equality:true,reopen:true,canonical_merge:true,historical_classification:true,active_progress:true,read_mutations:0,production_contacted:false};
 }

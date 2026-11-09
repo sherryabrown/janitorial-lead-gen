@@ -25,6 +25,7 @@ import {statewideSam} from '../../scripts/lib/hosted-sam.mjs';
 import {verifyAutomaticCounty} from './automatic-county.mjs';
 import {verifyAnalyticsDatabase} from '../helpers/analytics-db.mjs';
 import {verifySavedSchedulingReads} from '../helpers/saved-scheduling-db.mjs';
+import {verifySamSolicitationDatabase} from '../helpers/sam-solicitation-db.mjs';
 
 const bin=process.env.ACCESS_TEST_PG_BIN || 'C:/Program Files/PostgreSQL/15/bin';
 const gateway=process.env.ACCESS_TEST_POSTGREST_BIN || resolve('outputs/procurement-access/local-access-runtime/postgrest/postgrest.exe');
@@ -343,6 +344,7 @@ try {
     console.log('Schedule activity native acceptance:',await verifyScheduleActivity({sql:livePool,db,triggers}));
     console.log('Release roles native acceptance:',await verifyReleaseRoles({pool:livePool,rehearsalPool,db,api,first,second,userToken:nonMember,adminToken:member}));
     console.log('Saved scheduling native acceptance:',await verifySavedSchedulingReads({pool:livePool,db,api,user:first,admin:second,userToken:nonMember,adminToken:member}));
+    console.log('SAM solicitation native acceptance:',await verifySamSolicitationDatabase({pool:livePool,db,api,actor:first,userToken:nonMember}));
   }finally {await livePool.end();await rehearsalPool.end();}
   console.log(JSON.stringify({status:'passed',engine:'PostgreSQL 15 + PostgREST',checks:['anonymous reads/RPC denial','member and non-member reads/stages','signed expired and invalid JWT HTTP rejection','note ownership','atomic actor history','1005-row paged queue','service workflow access','Admin private table/RPC denial','Admin atomic replay','concurrent parent AI reservations and four-call cap','scheduling private tables/RPC denial and atomic replay','concurrent active/paused county-work ownership and archive release','grouped state native dispatch/replay/membership/source identities','browser-independent private HTTP wake/shared worker/audit/replay/pause','nonempty automatic SAM manual/scheduled native validation/write/readback/deduplication','private detail hold containment and checkpoint CAS/stale-write rejection'],isolated_wake_and_stage_ms:isolatedWakeAndStageMs,production_contacted:false},null,2));
   }

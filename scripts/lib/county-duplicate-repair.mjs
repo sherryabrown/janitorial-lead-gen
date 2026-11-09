@@ -28,11 +28,17 @@ export function planCountyDuplicateRepair(before,{originalId,duplicateId}){
 }
 const literal=x=>`'${JSON.stringify(x).replaceAll("'","''")}'::jsonb`;
 export function countyDuplicateRepairSql(m,{schema='public',transaction=true}={}){
- if(![m.originalId,m.duplicateId].every(id=>/^[a-f0-9-]{36}$/i.test(id)))throw Error('Exact UUID repair identities required');
- if(m.kind!=='county-duplicate-repair'||m.policy!==identityPolicy||!['public','procurement_test'].includes(schema))throw Error('Typed duplicate repair required');
+ if(m.kind!=='county-duplicate-repair'||m.policy!==identityPolicy)throw Error('Typed duplicate repair required');
+ return guardedDuplicateRepairSql(m,{schema,transaction});
+}
+export function guardedDuplicateRepairSql(m,{schema='public',transaction=true}={}){
+ const ids=[m.originalId,...(m.duplicateIds??[m.duplicateId])];
+ if(ids.length<2||ids.length>21||new Set(ids).size!==ids.length||!ids.every(id=>/^[a-f0-9-]{36}$/i.test(id)))throw Error('Exact UUID repair identities required');
+ if(!((m.kind==='county-duplicate-repair'&&m.policy===identityPolicy)||(m.kind==='sam-duplicate-repair'&&m.policy==='sam-solicitation-v1'))||!['public','procurement_test'].includes(schema))throw Error('Typed duplicate repair required');
  if(!m.records.length)return '-- Already repaired; no writes.';
- if(m.records.length!==2||m.records[0].id!==m.originalId||m.records[1].id!==m.duplicateId||
-  m.records[1].payload.canonical_redirect?.lead_id!==m.originalId)throw Error('Exact original/duplicate repair required');
+ if(m.rollback&&m.kind!=='sam-duplicate-repair')throw Error('Typed SAM rollback required');
+ if(m.records.length!==ids.length||m.records.some((r,n)=>{const p=m.rollback?r.before.payload:r.payload;return r.id!==ids[n]||n>0&&(p.canonical_redirect?.lead_id!==m.originalId||p.canonical_redirect?.policy!==m.policy);}))throw Error('Exact original/duplicate repair required');
+ const cohort=ids.map(id=>`'${id}'`).join(',');
  const generated=['bid_type','business_category','contracting_entity_geo_level','work_performance_locations'];
  const preserved=Object.keys(m.records[0].before).filter(k=>!['payload','updated_at','detected_change_at',...generated].includes(k));
  if(preserved.some(k=>!/^[_a-z]+$/.test(k)))throw Error('Invalid repair columns');
@@ -40,7 +46,7 @@ export function countyDuplicateRepairSql(m,{schema='public',transaction=true}={}
   if(!tables.includes(table))throw Error('Unknown repair dependency');
   // These scoped baselines include note edits via their parent notes. Check
   // counts as well as IDs, so newly inserted user data cannot be lost in a race.
-  const scope=table==='procurement_lead_links'?`from_lead in ('${m.originalId}','${m.duplicateId}') or to_lead in ('${m.originalId}','${m.duplicateId}')`:table==='procurement_lead_note_edits'?`note_id in (select id from ${schema}.procurement_lead_notes where lead_id in ('${m.originalId}','${m.duplicateId}'))`:`lead_id in ('${m.originalId}','${m.duplicateId}')`;
+  const scope=table==='procurement_lead_links'?`from_lead in (${cohort}) or to_lead in (${cohort})`:table==='procurement_lead_note_edits'?`note_id in (select id from ${schema}.procurement_lead_notes where lead_id in (${cohort}))`:`lead_id in (${cohort})`;
   return `if (select coalesce(jsonb_agg(to_jsonb(t) order by id),'[]'::jsonb) from ${schema}.${table} t where ${scope}) <> (select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) from jsonb_populate_recordset(null::${schema}.${table},${literal([...rows].sort((a,b)=>a.id.localeCompare(b.id)))}) x) then raise exception 'Protected repair dependency changed: ${table}'; end if;`;
  }).join('\n');
  return `${transaction?'begin;':''}
@@ -48,6 +54,8 @@ set local lock_timeout='10s';set local statement_timeout='90s';
 lock table ${[...tables,'procurement_leads'].map(t=>schema+'.'+t).join(',')} in share row exclusive mode;
 create temporary table county_repair_delta on commit drop as select * from jsonb_to_recordset(${literal(m.records)}) as d(id uuid,before jsonb,payload jsonb);
 do $guard$ begin
+ ${m.kind==='sam-duplicate-repair'?`if not exists(select 1 from ${schema}.procurement_sources s join county_repair_delta d on d.id='${m.originalId}' where s.id::text=d.before->>'source_id' and s.code='sam') then raise exception 'SAM source registry changed';end if;`:''}
+ ${m.kind==='sam-duplicate-repair'?`if exists(select 1 from ${schema}.procurement_leads l where l.source_id::text=(select before->>'source_id' from county_repair_delta where id='${m.originalId}') and not exists(select 1 from jsonb_array_elements(${literal(m.identity_scope)}) b where b->>'id'=l.id::text and b->'payload'=l.payload) and not exists(select 1 from county_repair_delta d where d.id=l.id and (d.payload=l.payload or d.before->'payload'=l.payload))) or exists(select 1 from jsonb_array_elements(${literal(m.identity_scope)}) b where not exists(select 1 from ${schema}.procurement_leads l where l.id::text=b->>'id')) then raise exception 'SAM identity repair baseline changed';end if;`:''}
  ${protectedGuards}
  if exists(select 1 from county_repair_delta d left join ${schema}.procurement_leads l on l.id=d.id where l.id is null or not
   (to_jsonb(l)=to_jsonb(jsonb_populate_record(null::${schema}.procurement_leads,d.before)) or

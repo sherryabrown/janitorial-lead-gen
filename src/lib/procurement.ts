@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import {canonicalPolicies} from '../../scripts/lib/canonical-lead-identity.mjs';
 
 type JsonRecord = Record<string, unknown>;
 type ReadQuery = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
@@ -163,11 +164,13 @@ export async function loadProcurementMetricLeads(client:SupabaseClient,ids:strin
  return {contracts:ids.flatMap(id=>{const row=byId.get(id);return row?[mapProcurementLead(row,sourceById.get(row.source_id??''))]:[];}),sources:sources.map(mapProcurementSource),unavailable:ids.length-rows.length};
 }
 
-const canonicalNotice='This addendum was reconciled to the original lead. Its sales stage and notes are preserved.';
+const canonicalNotice=(payload:JsonRecord)=>payload.canonical_redirect&&isRecord(payload.canonical_redirect)&&payload.canonical_redirect.policy==='sam-solicitation-v1'||Array.isArray(payload.canonical_corrections)&&payload.canonical_corrections.some(c=>isRecord(c)&&c.policy==='sam-solicitation-v1')
+  ?'This SAM notice was reconciled to the existing solicitation lead. Its sales stage and notes are preserved.'
+  :'This addendum was reconciled to the original lead. Its sales stage and notes are preserved.';
 async function canonicalLead(client:SupabaseClient,id:string){
   const read=async(key:string)=>{const {data,error}=await client.from('procurement_leads').select('*').eq('id',key).maybeSingle();if(error)throw error;if(!data)throw Error('Lead is unavailable.');return data as ProcurementLead;};
   const original=await read(id),redirect=original.payload?.canonical_redirect;
-  if(!isRecord(redirect)||redirect.policy!=='county-ionwave-solicitation-v1')return {lead:original,redirected:false};
+  if(!isRecord(redirect)||typeof redirect.policy!=='string'||!canonicalPolicies.includes(redirect.policy))return {lead:original,redirected:false};
   if(typeof redirect.lead_id!=='string'||!/^[a-f0-9-]{36}$/i.test(redirect.lead_id)||redirect.lead_id===id)throw Error('Canonical lead identity requires review.');
   const lead=await read(redirect.lead_id);
   if(lead.source_id!==original.source_id||lead.payload?.canonical_redirect)throw Error('Canonical lead identity requires review.');
@@ -175,7 +178,7 @@ async function canonicalLead(client:SupabaseClient,id:string){
 }
 export async function loadProcurementLeadDetail(client: SupabaseClient, id: string) {
   const {lead,redirected}=await canonicalLead(client,id),result=mapProcurementLead(lead);
-  if(redirected){result.canonicalRedirectFrom=id;if(!result.researchNotes.includes(canonicalNotice))result.researchNotes.unshift(canonicalNotice);}
+  if(redirected){const notice=canonicalNotice(lead.payload??{});result.canonicalRedirectFrom=id;if(!result.researchNotes.includes(notice))result.researchNotes.unshift(notice);}
   return result;
 }
 
@@ -219,7 +222,7 @@ export function mapProcurementLead(lead: ProcurementLead, source?: ProcurementSo
     contractLastUpdatedAt: lead.detected_change_at ?? undefined,
     nextAction: firstString(lead.next_action, payload.next_action, linkState.next_action) ?? 'Review lead',
     notes: lead.notes ? [lead.notes] : [],
-    researchNotes: [...new Set([...(Array.isArray(payload.canonical_corrections)&&payload.canonical_corrections.length?[canonicalNotice]:[]),firstString(payload.status_note), firstString(payload.verification_notes)].filter((note): note is string => Boolean(note)))],
+    researchNotes: [...new Set([...(Array.isArray(payload.canonical_corrections)&&payload.canonical_corrections.length?[canonicalNotice(payload)]:[]),firstString(payload.status_note), firstString(payload.verification_notes)].filter((note): note is string => Boolean(note)))],
     stageReason: lead.stage_reason ?? undefined,
     history: [],
   };

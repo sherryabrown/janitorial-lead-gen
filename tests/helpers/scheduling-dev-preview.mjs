@@ -19,6 +19,7 @@ import {adminCatalog} from '../../scripts/lib/admin-catalog.mjs';
 import {executeKnownSources} from '../../scripts/lib/known-source-collection.mjs';
 import {persistRunResult,persistPendingRunResults} from '../../scripts/lib/persisted-run-results.mjs';
 import {persistCapabilityReadiness} from '../../scripts/lib/persisted-capability-readiness.mjs';
+import {samPreviewFixture} from './sam-preview-fixture.mjs';
 
 export async function schedulingDevPreview({pool,rehearsalPool,db,first,second,token,gatewayPort}){
  assert.equal(pool.options.host,'127.0.0.1','Preview requires the native disposable loopback cluster');
@@ -62,6 +63,7 @@ export async function schedulingDevPreview({pool,rehearsalPool,db,first,second,t
  const sampleLead=(await pool.query('insert into procurement_leads(source_id,external_id,payload) values($1,$2,$3) returning id',[source,'preview-janitorial',payload])).rows[0].id;
  await pool.query(`insert into procurement_jobs(search_request_id,dedupe_key,kind,state,checkpoint)values($1,'preview-verified-import','process','succeeded',$2)`,[child.request_id,{stage:'import_verified',receipt:{verified:true},reporting_records:{version:1,records:[{id:sampleLead,outcome:'added',category:'opportunity'}]}}]);
  await persistRunResult(db,occurrence.trigger_id);await persistCapabilityReadiness(db,{limit:100});
+ const sam=process.argv.includes('--sam-duplicates')?await samPreviewFixture({pool,db,actor:first}):null;
  const users=new Map([[first,{id:first,email:'user@preview.invalid',aud:'authenticated',role:'authenticated'}],[second,{id:second,email:'admin@preview.invalid',aud:'authenticated',role:'authenticated'}]]);
  const sessions=new Map([...users.keys()].map(id=>[token('authenticated',id),id]));
  const kick=()=>{if(running)return;running=true;setImmediate(async()=>{try{for(let n=0;n<40;n++){if(!await workflow.step()&&!await triggers.step())break;await persistPendingRunResults(db);await persistCapabilityReadiness(db);}}catch{console.error('Local preview stage paused. Review its saved status.');}finally{running=false;}});};
@@ -98,7 +100,7 @@ export async function schedulingDevPreview({pool,rehearsalPool,db,first,second,t
   await new Promise((accept,reject)=>{backend.once('error',reject);backend.listen(apiPort,'127.0.0.1',accept);});
   await new Promise((accept,reject)=>{frontend.once('error',reject);frontend.listen(port,'127.0.0.1',accept);});
   console.log(JSON.stringify({preview_ready:true,url:origin,api:`http://127.0.0.1:${apiPort}`,data:'Disposable local sample database',roles:['User','Admin'],production_contacted:false}));
-  await writeFile('outputs/deployment/scheduling-preview/ready.json',JSON.stringify({url:origin,schedule_id:saved.id,run_id:occurrence.trigger_id,request_id:child.request_id}));
+  await writeFile('outputs/deployment/scheduling-preview/ready.json',JSON.stringify({url:origin,schedule_id:saved.id,run_id:occurrence.trigger_id,request_id:child.request_id,sam}));
   await new Promise(accept=>{process.once('SIGINT',accept);process.once('SIGTERM',accept);});
  }finally{await Promise.all([new Promise(r=>frontend.close(r)),new Promise(r=>backend.close(r))]);}
 }

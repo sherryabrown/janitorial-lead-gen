@@ -1,4 +1,5 @@
 import {hash,planReviewedBatch,BatchValidationError} from './reviewed-batch.mjs';
+import {samSolicitation} from './sam-solicitation-identity.mjs';
 
 export const samAutomaticPolicy='sam-automatic-v1';
 // Only known deterministic validation messages can cross the public boundary.
@@ -7,6 +8,9 @@ const validationReasons=[
   'Older capture would replace newer award evidence','Older modification would replace newer award evidence',
   'Older notice would replace newer evidence','Ignored intake cannot be silently revived',
   'Two intakes propose conflicting source evidence',
+  'SAM solicitation identity requires reconciliation','SAM solicitation facts or procurement cycle require review',
+  'SAM solicitation identity requires verified office, solicitation, type and dates',
+  'SAM solicitation payload conflicts with saved official evidence','Conflicting equal-date SAM notice evidence requires review',
   'Existing multi-lead/conflicting provenance needs a separately reviewed mapping; do not overwrite it',
 ];
 export function automaticSamReview({request,candidates,runs,snapshot,partial}) {
@@ -31,7 +35,8 @@ export function automaticSamReview({request,candidates,runs,snapshot,partial}) {
       reason:`Validated by ${samAutomaticPolicy} against saved official SAM evidence; not human review.`,
       request_match_reason:'Official SAM performance location identifies Arkansas and NAICS 561720 matches the statewide janitorial request.',
       ...(n?{new_bid_type:n.award?'award':Date.parse(n.responseDeadLine)>Date.parse(snapshot.captured_at)?'opportunity':'historical_opportunity'}:{})};
-    const identity=p.sam_api_evidence?.contract_identity??p.routed_capture?.record_identity??i.external_id;
+    let identity=p.sam_api_evidence?.contract_identity??p.routed_capture?.record_identity??i.external_id;
+    if(n&&!n.award){try{identity=samSolicitation(p).key;}catch{exclusions.push({intake_id:i.id,title:p.title,reason:'SAM solicitation identity requires verified office, solicitation, type and dates'});continue;}}
     const groupKey=`${i.source_id}:${identity}`;const group=groups.get(groupKey)??[];group.push({i,d});groups.set(groupKey,group);
   }
   for(const group of groups.values()) {

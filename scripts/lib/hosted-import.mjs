@@ -110,9 +110,10 @@ export async function applyImport({db,project,transport,artifacts,packageData,ap
   if(schemaHash(await transport.schema())!==p.schema_sha256)throw new Error('Live schema drift; prepare a new reviewed package');
   await assertCurrentReview(db,p.review);
   const before=await importSnapshot(db,project,p.review,p.manifest);
-  if(revalidateBaseline){
+  const samIdentityRequired=p.manifest.decisions.some(d=>d.intake.payload?.sam_notice_evidence?.record&&!d.intake.payload.sam_notice_evidence.record.award);
+  if(revalidateBaseline||samIdentityRequired){
     const current=planReviewedBatch(before,p.review,p.runs??[]);
-    if(hash(current.records)!==hash(p.manifest.records)||hash(current.decisions)!==hash(p.manifest.decisions))
+    if(hash(current.records)!==hash(p.manifest.records)||hash(current.decisions)!==hash(p.manifest.decisions)||samIdentityRequired&&hash(current.sam_identity_scope??[])!==hash(p.manifest.sam_identity_scope??[]))
       throw Error('Canonical import baseline changed before send; regenerate the tested package');
   }
   // Intent is durable before a transaction is sent. Caller must also checkpoint its action lease.

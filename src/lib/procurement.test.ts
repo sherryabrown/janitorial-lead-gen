@@ -18,6 +18,12 @@ it('resolves a retired duplicate to the original sales record and original histo
  const detail=await loadProcurementLeadDetail(client,b);expect(detail.id).toBe(a);expect(detail.status).toBe('applied');expect(detail.canonicalRedirectFrom).toBe(b);expect(detail.researchNotes.join(' ')).toContain('reconciled');
  const history=await loadProcurementLeadHistory(client,b);expect(history.some(r=>r.note_text==='Original owner note')).toBe(true);
 });
+it('SAM aliases resolve to the closed lead and its preserved notes without reopening it',async()=>{
+ const a='70000000-0000-4000-8000-000000000051',b='70000000-0000-4000-8000-000000000052';
+ const {client}=database({procurement_leads:[{id:a,source_id:'sam-source',stage:'not-interested',stage_reason:'Preserved owner reason',payload:{title:'Sample SAM solicitation',canonical_corrections:[{policy:'sam-solicitation-v1'}]}},{id:b,source_id:'sam-source',stage:'new',payload:{canonical_redirect:{policy:'sam-solicitation-v1',lead_id:a}}}],procurement_lead_notes:[{id:'sam-note',lead_id:a,body:'Preserved closed-lead note',created_by:'owner',created_at:'2026-10-04T12:00:00Z'}]});
+ const detail=await loadProcurementLeadDetail(client,b);expect(detail.id).toBe(a);expect(detail.status).toBe('not-interested');expect(detail.researchNotes.join(' ')).toContain('This SAM notice was reconciled');
+ expect((await loadProcurementLeadHistory(client,b)).some(r=>r.note_text==='Preserved closed-lead note')).toBe(true);
+});
 function database(tables: Record<string, Row[]>) {
   const reads: {table:string; start:number; end:number; ids?:unknown[]}[] = [];
   const client = {

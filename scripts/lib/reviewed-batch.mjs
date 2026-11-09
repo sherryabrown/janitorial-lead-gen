@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { awardIdentity,actionIdentity,awardDate,awardPayload,responseSummary,same,stable } from './sam-normalize.mjs';
 import { exactAwards } from './intake-reconcile.mjs';
 import {validLinkState,awardRecordLink} from './api-record-links.mjs';
+import {resolveSamIdentity,samSolicitation,samIdentityMetadata} from './sam-solicitation-identity.mjs';
 
 export const hash=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(stable(value))).digest('hex');
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -99,10 +100,14 @@ export function planReviewedBatch(snapshot,review,runs) {
   if(review.run_ids.length)need(sources.sam&&sources['sam-awards']&&sources.usaspending,'Required SAM/USAspending sources missing');
   need(snapshot.procurement_search_requests.some(r=>r.id===review.request_id),'Reviewed request not found');
   const collection=collectRuns(runs,review.run_ids,{allow_partial:review.allow_partial===true});
-  const records=new Map(),decisions=[],unresolved=[],identitySources=new Set();let sameLead=0;
+  const records=new Map(),decisions=[],unresolved=[],identitySources=new Set(),samIdentitySources=new Set();let sameLead=0;
   const leads=snapshot.procurement_leads;
   const canonicalId=id=>redirectId(leads.find(l=>l.id===id))??id;
   const ordered=[...review.decisions];
+  ordered.sort((a,b)=>{
+    const notice=d=>snapshot.procurement_intake_items.find(i=>i.id===d.intake_id)?.payload.sam_notice_evidence?.record;
+    const x=notice(a),y=notice(b);return x&&y?Date.parse(x.postedDate)-Date.parse(y.postedDate)||String(x.noticeId).localeCompare(String(y.noticeId)):0;
+  });
   if(review.authorization?.kind==='automatic_county_policy')ordered.sort((a,b)=>{
     const identity=d=>{const i=snapshot.procurement_intake_items.find(i=>i.id===d.intake_id);try{return i&&publishedSolicitation(i.payload,i.payload.manual_capture?.record_external_id??i.external_id);}catch{return null;}};
     const pa=identity(a),pb=identity(b);return pa&&pb&&pa.key===pb.key?Number(!!pa.observations[0].revision)-Number(!!pb.observations[0].revision):0;
@@ -122,7 +127,12 @@ export function planReviewedBatch(snapshot,review,runs) {
     if(evidence.kind==='notice') need(i.source_id===sources.sam,'Notice intake has wrong source');
     const manual=i.payload.manual_capture;
     const recordExternal=manual?.record_external_id??i.payload.routed_capture?.record_identity??i.external_id;
-    let matches=leads.filter(l=>l.source_id===i.source_id&&l.external_id===recordExternal),identity=null,countyIdentity=null;
+    let matches=leads.filter(l=>l.source_id===i.source_id&&l.external_id===recordExternal),identity=null,countyIdentity=null,samIdentity=null;
+    if(evidence.kind==='notice'&&!evidence.record.award){
+      need(same(i.payload.sam_notice_evidence.record,evidence.record),'SAM solicitation payload conflicts with saved official evidence');
+      try{samIdentity=resolveSamIdentity(snapshot,i,[...records.values()]);}catch(e){throw new BatchValidationError(e.message);}
+      matches=samIdentity?.target?[samIdentity.target]:[];samIdentitySources.add(i.source_id);
+    }
     if(d.automatic_county_update===true&&review.authorization?.kind==='automatic_county_policy'&&review.authorization.version==='county-automatic-v1'){
       try{countyIdentity=resolveCountyIdentity(snapshot,i,[...records.values()]);}catch(e){throw new BatchValidationError(e.message);}
       matches=countyIdentity.target?[countyIdentity.target]:[];
@@ -151,6 +161,8 @@ export function planReviewedBatch(snapshot,review,runs) {
         const award=collection.awards.get(d.contract_identity).actions.values().next().value;
         need(evidence.record.award?.number===award.contractId.piid&&exactAwards(leads,sources,d.contract_identity).some(l=>l.id===target[0].id),'Notice/award identity mismatch');
         identity=d.contract_identity;
+      } else if(evidence.kind==='notice'&&samIdentity) {
+        need(matches.length===1&&matches[0].id===target[0].id,'Target conflicts with SAM solicitation identity');
       } else if(evidence.kind==='manual'&&i.external_id.startsWith('page:')) {
         const p=d.match_evidence;
         need(p&&target[0].source_id===i.source_id&&p.source_url===i.payload.url&&target[0].payload.source_url===p.source_url&&
@@ -201,8 +213,14 @@ export function planReviewedBatch(snapshot,review,runs) {
       patch=old?{sam_api_evidence:ev}:{...evidence.payload,sam_api_evidence:ev,status_note:'Awarded contract/incumbent research, not an open solicitation.',verification_notes:d.reason};
     } else if(evidence.kind==='notice') {
       const previous=old?.payload.sam_notice_evidence?.record;
-      if(previous?.postedDate&&evidence.record.postedDate) need(evidence.record.postedDate>=previous.postedDate,'Older notice would replace newer evidence');
-      patch=old?{sam_notice_evidence:evidence.evidence}:{...i.payload,sam_notice_evidence:evidence.evidence};
+      if(!samIdentity&&previous?.postedDate&&evidence.record.postedDate) need(evidence.record.postedDate>=previous.postedDate,'Older notice would replace newer evidence');
+      const keepPrevious=samIdentity&&previous&&(Date.parse(previous.postedDate)>Date.parse(evidence.record.postedDate)||Date.parse(previous.postedDate)===Date.parse(evidence.record.postedDate)&&String(previous.noticeId)>String(evidence.record.noticeId));
+      patch=old?{sam_notice_evidence:keepPrevious?old.payload.sam_notice_evidence:evidence.evidence}:{...i.payload,sam_notice_evidence:evidence.evidence};
+      if(samIdentity){
+        const oldProof=old?samSolicitation(old.payload):null;
+        const metadata=old?.payload.sam_solicitation_identity??(oldProof?samIdentityMetadata(null,oldProof):null);
+        patch.sam_solicitation_identity=samIdentityMetadata(metadata,samIdentity.proof);
+      }
       if(!old) {
         need(same(i.payload.sam_notice_evidence.record,evidence.record),'New notice payload must reflect the reviewed current capture');
         need(['opportunity','historical_opportunity','award'].includes(d.new_bid_type),'Review the new notice classification explicitly');
@@ -259,7 +277,7 @@ export function planReviewedBatch(snapshot,review,runs) {
     const links=snapshot.procurement_intake_leads.filter(k=>k.intake_id===i.id);
     need(links.every(k=>k.lead_id===id||leads.some(l=>l.id===k.lead_id&&redirectId(l)===id)),'Existing multi-lead/conflicting provenance needs a separately reviewed mapping; do not overwrite it');
     const payload={...(prior?.payload||old?.payload||{}),...patch};
-    if(prior) for(const k of Object.keys(patch)) need(!Object.hasOwn(prior.payload,k)||!['sam_api_evidence','sam_notice_evidence'].includes(k)||same(prior.payload[k],patch[k]),'Two intakes propose conflicting source evidence');
+    if(prior) for(const k of Object.keys(patch)) need(!Object.hasOwn(prior.payload,k)||!['sam_api_evidence','sam_notice_evidence'].includes(k)||k==='sam_notice_evidence'&&samIdentity||same(prior.payload[k],patch[k]),'Two intakes propose conflicting source evidence');
     const terms=[old?.search_term_used,prior?.search_term_used,...evidence.queries].filter(Boolean).flatMap(x=>x.split('\n'));
     records.set(key,{id,source_id:source,external_id:external,expected_payload:baseline?.payload??null,expected_search_term:baseline?.search_term_used??null,
       reviewed_award_promotion:d.promote_existing_to_award===true,
@@ -281,6 +299,7 @@ export function planReviewedBatch(snapshot,review,runs) {
   }
   const rows=[...records.values()];
   return {version:1,batch:review.batch,project_ref:review.project_ref,sources,request_id:review.request_id,run_ids:review.run_ids,
+    ...(samIdentitySources.size?{sam_identity_scope:[...samIdentitySources].map(source_id=>({source_id,leads:leads.filter(l=>l.source_id===source_id).map(l=>({id:l.id,payload:l.payload}))}))}:{}),
     ...(identitySources.size?{county_identity_scope:[...identitySources].map(source_id=>({source_id,leads:leads.filter(l=>l.source_id===source_id).map(l=>({id:l.id,payload:l.payload}))}))}:{}),
     coverage:{scope:review.scope,limitations:review.limitations,partial:collection.partial},records:rows,decisions,unresolved,
     summary:{baseline_leads:leads.length,found_actions_or_notices:collection.returned,distinct_awards:collection.awards.size,distinct_notices:collection.notices.size,
