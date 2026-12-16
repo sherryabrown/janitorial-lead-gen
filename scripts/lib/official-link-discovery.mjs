@@ -1,3 +1,4 @@
+import {captureRows,captureRow,writeCapture} from './capture-store.mjs';
 import {auditPhase} from './workflow-audit.mjs';
 import {readFile} from 'node:fs/promises';
 import {JSDOM,VirtualConsole} from 'jsdom';
@@ -156,7 +157,7 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
     const p={version:1,request_id:job.search_request_id,task_id:c.task_id,seed_source_id:c.seed_source_id,run_ids:c.run_ids,
       links:c.links,visited:c.visited,pages:[],lead_coverage:false,ai_calls:0,search_calls:0,resources:c.resources??{},blocker:c.blocker??null};
     for(const id of c.run_ids) {
-      const capture=checked(await db.from('procurement_public_captures').select('*').eq('run_id',id).single());
+      const capture=await captureRow(db,id,{required:true});
       const bytes=Buffer.from(capture.content_base64,'base64');if(sha(bytes)!==capture.content_sha256)throw new Error('Capture hash changed');
       p.pages.push({run_id:id,url:capture.final_url,requested_url:capture.requested_url,content_sha256:capture.content_sha256,content_type:capture.content_type,review:publicReview(bytes,capture.content_type,capture.final_url)});
     }
@@ -200,7 +201,7 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
       const failures=[];
       if(['opportunity','forecast'].includes(task.kind)&&source)for(const page of p.pages) {
         if(!/html/i.test(page.content_type))continue;
-        const capture=checked(await db.from('procurement_public_captures').select('*').eq('run_id',page.run_id).single());
+        const capture=await captureRow(db,page.run_id,{required:true});
         if(!freshCapture(capture)){failures.push('Source evidence is stale; recapture required');continue;}
         const body=Buffer.from(capture.content_base64,'base64');
         if(sha(body)!==page.content_sha256)throw Error('Automatic verification capture changed');
@@ -223,7 +224,7 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
             if(task.kind==='forecast') {
               const target=reviewedPdfLink(body,page.url,method.method_spec),document=p.pages.find(item=>item.url===target&&/^application\/pdf/i.test(item.content_type));
               if(!document)throw Error('Current published forecast PDF was not captured');
-              const saved=checked(await db.from('procurement_public_captures').select('*').eq('run_id',document.run_id).single());
+              const saved=await captureRow(db,document.run_id,{required:true});
               const bytes=Buffer.from(saved.content_base64,'base64');
               if(!freshCapture(saved)||sha(bytes)!==document.content_sha256)throw Error('Forecast PDF evidence is stale or changed');
               const text=await evidenceText({body:bytes,content_type:saved.content_type});
@@ -313,13 +314,13 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
         c.blocker=capture.reason;await finish(job,c,save);return;
       }
       await artifacts.put(capture.body);
-      checked(await db.from('procurement_public_captures').insert({run_id:run.id,source_id:source.id,requested_url:url,final_url:capture.final_url,
+      checked(await writeCapture(db,{run_id:run.id,source_id:source.id,requested_url:url,final_url:capture.final_url,
         content_type:capture.content_type,content_sha256:capture.content_sha256,content_base64:capture.body.toString('base64'),...(capture.reused_run_id?{retrieved_at:capture.retrieved_at}:{})}));
       checked(await db.from('procurement_runs').update({status:'review_required',finished_at:new Date().toISOString(),detail:{collector:'official-link-discovery',scope:'research_only',
         state:'content_saved',requested_url:url,final_url:capture.final_url,content_sha256:capture.content_sha256,upstream_status:200,
         redirects:capture.redirects,...(capture.reused_run_id?{reused_run_id:capture.reused_run_id}:{})}}).eq('id',run.id));
     }
-    const capture=checked(await db.from('procurement_public_captures').select('*').eq('run_id',run.id).single());
+    const capture=await captureRow(db,run.id,{required:true});
     if(c.automation_policy===automaticCountyPolicy)c.observed_hosts=[...new Set([...(c.observed_hosts??[]),new URL(capture.final_url).hostname])];
     const links=/html/i.test(capture.content_type)?officialLinks(Buffer.from(capture.content_base64,'base64'),capture.final_url,{automatic:c.automation_policy===automaticCountyPolicy}):[];
     c.visited.push(url);c.queue.shift();c.run_ids.push(run.id);
@@ -361,7 +362,7 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
       // write. Retain every old packet/run and reserve new page indexes so a
       // worker restart cannot accidentally reuse stale response bytes.
       if(checkpoint.packet_artifact&&!checkpoint.persistence_intent&&!checkpoint.review_artifact&&!checkpoint.blocker) {
-        const captures=await rows(db,'procurement_public_captures',q=>q.in('run_id',checkpoint.run_ids??[]),'*',{order:'run_id'});
+        const captures=await captureRows(db,q=>q.in('run_id',checkpoint.run_ids??[]),'run_id,retrieved_at',{order:'run_id'});
         if(captures.some(capture=>!freshCapture(capture))) {
           const source=await one(db,'procurement_sources',checkpoint.seed_source_id);
           const runs=await rows(db,'procurement_runs',q=>q.eq('job_id',job.id));

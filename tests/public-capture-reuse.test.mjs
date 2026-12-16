@@ -9,7 +9,7 @@ test('request-local capture reuse requires exact source, URL, completed audit, o
     procurement_runs:[{id:'run',source_id:'source',job_id:'job',detail:{state:'content_saved',requested_url:'https://agency.example/bids',content_sha256:digest}}],
     procurement_public_captures:[{run_id:'run',source_id:'source',requested_url:'https://agency.example/bids',final_url:'https://agency.example/bids',
       retrieved_at:date,content_type:'text/html',content_sha256:digest,content_base64:body.toString('base64')}]};
-  const db={from(table){const filters=[];let start=0,end=999;const q={select:()=>q,order:()=>q,range:(a,b)=>{start=a;end=b;return q;},
+  const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';const filters=[];let start=0,end=999;const q={select:()=>q,order:()=>q,range:(a,b)=>{start=a;end=b;return q;},
     eq:(key,value)=>{filters.push(row=>row[key]===value);return q;},in:(key,values)=>{filters.push(row=>values.includes(row[key]));return q;},
     then(resolve){resolve({data:data[table].filter(row=>filters.every(f=>f(row))).slice(start,end+1)});}};return q;}};
   const input={requestId:'request',sourceId:'source',url:'https://agency.example/bids',maxBytes:2000,allowedHosts:['agency.example']};

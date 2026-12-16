@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { hostedWorkflow } from './lib/hosted-workflow.mjs';
 import { verifyEvidenceSpans } from './lib/hosted-interpretation.mjs';
 import { executeKnownSources } from './lib/known-source-collection.mjs';
@@ -31,7 +32,7 @@ async function rows(table, columns = '*', filter = null) {
   for (let offset = 0; ; offset += 1000) {
     let query = db.from(table).select(columns);
     if (filter) query = filter(query);
-    const { data, error } = await query.order(table==='procurement_public_captures'?'run_id':'id').range(offset, offset + 999);
+    const { data, error } = await query.order(table===captureReadRelation?'run_id':'id').range(offset, offset + 999);
     if (error) throw new Error(`${table}: ${error.message}`);
     result.push(...data);
     if (data.length < 1000) return result;

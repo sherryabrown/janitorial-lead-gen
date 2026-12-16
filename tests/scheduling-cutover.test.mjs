@@ -9,14 +9,19 @@ import {schedulingCutoverHold} from '../scripts/scheduling-cutover-hold.mjs';
 import {schedulingCutoverPlan,runtimeCommit} from '../scripts/prepare-scheduling-cutover.mjs';
 
 test('cutover package rolls back all phases on an unexpected dependency and preserves membership losslessly on retry',async()=>{
- const db=await adminDatabase();
- const repoRoot=process.cwd();let fixture;
+ const repoRoot=process.cwd();let fixture,db;
  try{
   // Exercise the historical release against its pinned runtime, not the
   // developer's changing app or the operator's real preparation outputs.
   fixture=await mkdtemp(join(tmpdir(),'janitorial-cutover-test-'));
   execFileSync('git',['clone','--local','--shared','--no-checkout',repoRoot.replaceAll('\\','/'),fixture],{stdio:'ignore',windowsHide:true});
   execFileSync('git',['-C',fixture,'checkout','--detach',runtimeCommit],{stdio:'ignore',windowsHide:true});
+  const pinnedHelper=await readFile(join(fixture,'tests/helpers/admin-trigger-db.mjs'),'utf8');
+  const pinnedList=pinnedHelper.match(/export const adminMigrations=\[([\s\S]*?)\];/)?.[1];
+  assert.ok(pinnedList,'Pinned runtime must supply its historical migration list');
+  const migrations=[...pinnedList.matchAll(/'(\d{14}_[a-z0-9_]+\.sql)'/g)].map(match=>match[1]);
+  assert.ok(migrations.length>0);assert.ok(!migrations.some(name=>name.startsWith('20261214')));
+  db=await adminDatabase({migrations,root:fixture});
   for(const name of ['prepare-scheduling-cutover.mjs','prepare-scheduling-cutover-api.mjs','scheduling-cutover-hold.mjs','scheduling-cutover-preflight.sql'])
    await copyFile(join(repoRoot,'scripts',name),join(fixture,'scripts',name));
   process.chdir(fixture);
@@ -61,7 +66,7 @@ test('cutover package rolls back all phases on an unexpected dependency and pres
   assert.equal((await db.query("select count(*)::int n from supabase_migrations.schema_migrations where version='19990101000000'")).rows[0].n,1,'Unrelated history preserved');
   await assert.rejects(db.exec(plan.sql),/manifest|partially/i);await db.exec('rollback');
  }finally{
-  process.chdir(repoRoot);await db.close();
+  process.chdir(repoRoot);await db?.close();
   if(fixture){
    const target=resolve(fixture),root=resolve(tmpdir())+sep;
    assert.ok(target.startsWith(root)&&basename(target).startsWith('janitorial-cutover-test-'),'Unsafe cutover fixture cleanup path');

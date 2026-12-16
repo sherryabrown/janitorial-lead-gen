@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { adminClient } from './lib/supabase-admin.mjs';
 import { verifiedPublicMethod } from './lib/public-method-verification.mjs';
 import { stateListingArgs } from './lib/state-listing-args.mjs';
@@ -11,7 +12,7 @@ async function one(table, column, value) {
 }
 const [source, geography, run, capture] = await Promise.all([
   one('procurement_sources', 'code', code), one('procurement_geographies', 'id', '05'),
-  one('procurement_runs', 'id', runId), one('procurement_public_captures', 'run_id', runId),
+  one('procurement_runs', 'id', runId), one(captureReadRelation, 'run_id', runId),
 ]);
 const task = await one('procurement_coverage_tasks', 'id', run.coverage_task_id);
 const method = verifiedPublicMethod(source, geography, run, task, capture);

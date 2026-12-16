@@ -278,7 +278,7 @@ test('the worker reuses a signed cached positive without AI, stages once and pre
     procurement_extraction_cache:[{cache_key:extractionKey(later,f.ctx.capability.method_spec),facts:cached}],
     procurement_interpretations:[],procurement_intake_items:[],procurement_request_sources:[],procurement_usage_ledger:[],procurement_intake_leads:[]};
   let claim=true,savedInterpretation;
-  const db={from(table){
+  const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';
     const filters=[];let single=false,operation,update;
     const query={select(){return this;},eq(k,v){filters.push(r=>k==='checkpoint'?JSON.stringify(r[k])===v:r[k]===v);return this;},in(k,v){filters.push(r=>v.includes(r[k]));return this;},
       neq(k,v){filters.push(r=>r[k]!==v);return this;},limit(){return this;},

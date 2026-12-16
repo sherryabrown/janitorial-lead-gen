@@ -1,3 +1,4 @@
+import {writeCapture} from './capture-store.mjs';
 import { adminSourcePlan } from './county-triggers.mjs';
 import { inspectAutomaticListing } from './automatic-public-method.mjs';
 import { auditPhase } from './workflow-audit.mjs';
@@ -158,7 +159,7 @@ if (command === 'plan') {
                 .not('detail->>semantic_sha256', 'is', null).neq('detail->>semantic_sha256', ''), 'detail->>semantic_sha256', semanticHash)
               : await savedContentChange(db, 'procurement_public_captures', q => q.eq('source_id', source.id)
                 .eq('final_url', capture.final_url), 'content_sha256', semanticHash, 'run_id');
-            const stored = await db.from('procurement_public_captures').insert({
+            const stored = await writeCapture(db,{
               run_id: run.id, source_id: source.id, requested_url: url,
               final_url: capture.final_url, content_type: capture.content_type,
               content_sha256: capture.content_sha256, content_base64: capture.body.toString('base64'),
@@ -273,7 +274,7 @@ if (command === 'plan') {
               q.eq('source_id', source.id).eq('status', 'review_required').eq('page_index', page)
                 .not('detail->>content_sha256', 'is', null).neq('detail->>content_sha256', ''),
               'detail->>content_sha256', capture.content_sha256);
-            const stored = await db.from('procurement_public_captures').insert({
+            const stored = await writeCapture(db,{
               run_id: run.id, source_id: source.id, requested_url: contract.ajax_url,
               final_url: contract.ajax_url, content_type: 'application/json',
               content_sha256: capture.content_sha256, content_base64: capture.body.toString('base64'),

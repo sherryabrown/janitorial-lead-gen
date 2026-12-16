@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { adminClient } from './lib/supabase-admin.mjs';
 import { verifiedPublicMethod } from './lib/public-method-verification.mjs';
 
@@ -17,7 +18,7 @@ const proposals = [];
 for (const [code, runId] of [['ariba', bidRunId], ['state-contracts', contractRunId]]) {
   const [source, run, capture] = await Promise.all([
     one('procurement_sources', 'code', code), one('procurement_runs', 'id', runId),
-    one('procurement_public_captures', 'run_id', runId),
+    one(captureReadRelation, 'run_id', runId),
   ]);
   const task = await one('procurement_coverage_tasks', 'id', run.coverage_task_id);
   proposals.push(verifiedPublicMethod(source, geography, run, task, capture));

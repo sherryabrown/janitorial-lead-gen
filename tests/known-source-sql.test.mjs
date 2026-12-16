@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -278,7 +279,7 @@ test('saved generic API and portal methods plan into existing jobs; portal captu
     await db.exec(setup);await db.exec(migration);await db.exec(publicMigration);await db.exec(authenticatedMigration);
     await db.exec(`create table procurement_registrations(id uuid primary key,login_state text,email_verification_state text,api_state text,updated_at timestamptz);
       insert into procurement_sources values('${id(20)}','generic-agency','https://portal.example.gov/awards');`);
-    for(const file of ['20261005000700_public_source_access_handoffs.sql','20261006000100_source_access_lifecycle.sql','20261006000300_authenticated_browser_captures.sql','20261006000400_standalone_access_verification.sql'])
+    for(const file of ['20261005000700_public_source_access_handoffs.sql','20261006000100_source_access_lifecycle.sql','20261006000300_authenticated_browser_captures.sql','20261006000400_standalone_access_verification.sql','20261214000100_shared_capture_bodies.sql','20261214000200_shared_browser_capture.sql'])
       await db.exec(readFileSync(`supabase/migrations/${file}`,'utf8'));
     const spec={version:1,runner_id:'authenticated-browser',access_handoff_id:id(21),urls:['https://portal.example.gov/awards'],max_bytes:10000};
     await db.query(`insert into procurement_access_handoffs(id,source_id,channel,tenant,checked_on,access_state,next_actor,next_action,lifecycle)
@@ -293,7 +294,7 @@ test('saved generic API and portal methods plan into existing jobs; portal captu
     }
     const job=(await db.query('select * from procurement_jobs where capability_id=$1',[id(23)])).rows[0];
     const leased=(await db.query('select claim_procurement_known_job($1) job',[job.id])).rows[0].job;
-    const page={run_id:id(24),url:spec.urls[0],content_type:'text/plain',content_sha256:'a'.repeat(64),content_base64:Buffer.from('Fixture award document').toString('base64'),retrieved_at:new Date().toISOString()};
+    const page={run_id:id(24),url:spec.urls[0],content_type:'text/plain',content_sha256:createHash('sha256').update('Fixture award document').digest('hex'),content_base64:Buffer.from('Fixture award document').toString('base64'),retrieved_at:new Date().toISOString()};
     const capture=pages=>db.query('select record_procurement_browser_capture($1,$2,$3,$4,$5,$6,$7,$8) receipt',
       [id(21),job.id,leased.lease_token,spec,'award',pages,true,'Single listing reviewed to its terminal state']);
     await assert.rejects(()=>capture([page,{...page,run_id:id(25),url:'https://other.gov/awards'}]),/Invalid browser capture/);

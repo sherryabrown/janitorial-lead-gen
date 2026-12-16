@@ -17,7 +17,7 @@ function fixture({credentials=true,documentFetch,redirectRequired=false,completi
  account:{kind:'existing_account',provider:'agency.example.gov',reference:'existing'}},details:{hosted_access_recipe:JSON.parse(JSON.stringify(recipe()).replaceAll('agency.example.gov',portalHost))}};
  const saved=new Map(),stats={launches:0,closed:0,fills:0,redirectWaits:0,contexts:0};
  const tables={};
- const db={from(table){let filters=[],updates,single=false;
+ const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';let filters=[],updates,single=false;
  const q={select(){return this;},eq(k,v){filters.push(h=>h[k]===v);return this;},in(k,v){filters.push(h=>v.includes(h[k]));return this;},order(){return this;},range(){return this;},maybeSingle(){single=true;return this;},
  update(v){updates=v;return this;},then(resolve,reject){return Promise.resolve().then(()=>{let data=(table==='procurement_access_handoffs'?[handoff]:tables[table]??[]).filter(h=>filters.every(fn=>fn(h)));
  if(updates)for(const row of data)Object.assign(row,updates);return {data:single?structuredClone(data[0]??null):structuredClone(data),error:null};}).then(resolve,reject);}};return q;},

@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -93,7 +94,7 @@ if (command === 'report') {
   if (!task || !targets.some(target => target.id === task.target_id))
     throw new Error('Run does not belong to this search request');
   const [capture, source] = await Promise.all([
-    rows('procurement_public_captures', '*', q => q.eq('run_id', runId)).then(result => result[0]),
+    rows(captureReadRelation, '*', q => q.eq('run_id', runId)).then(result => result[0]),
     rows('procurement_sources', '*', q => q.eq('id', run.source_id)).then(result => result[0]),
   ]);
   const review = captureReview(capture, run, task, source);

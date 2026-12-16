@@ -1,4 +1,4 @@
-param([switch]$IncludeStorage,[switch]$AuthenticationLogsOnly,[switch]$ManualBackupCoverage,[switch]$CaptureChunks,[switch]$CaptureInventory,[switch]$RecoveryMetadata,[string]$ResumeCaptureFolder,[string]$ResumeCaptureKeyFile)
+param([switch]$IncludeStorage,[switch]$AuthenticationLogsOnly,[switch]$ManualBackupCoverage,[switch]$CaptureChunks,[switch]$CaptureInventory,[switch]$CaptureCatalog,[switch]$RecoveryMetadata,[string]$ResumeCaptureFolder,[string]$ResumeCaptureKeyFile)
 # Read-only exports using the CLI's normal Windows credential provider.
 # Never print tokens, function bodies, database rows, or passwords.
 $ErrorActionPreference = 'Stop'
@@ -35,8 +35,34 @@ if ($RecoveryMetadata) {
  $receipt|ConvertTo-Json
  exit
 }
+if ($CaptureCatalog) {
+ $sql=@'
+begin read only;
+select jsonb_build_object('captured_at',now(),'server_version',current_setting('server_version'),
+ 'relations',(select jsonb_agg(jsonb_build_object('name',c.relname,'kind',c.relkind,'owner',pg_get_userbyid(c.relowner),'acl',c.relacl,'rls',c.relrowsecurity,'force_rls',c.relforcerowsecurity,'options',c.reloptions,
+  'view',case when c.relkind='v' then pg_get_viewdef(c.oid,true) end,
+  'columns',(select jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'not_null',a.attnotnull,'generated',a.attgenerated,'default',pg_get_expr(d.adbin,d.adrelid)) order by a.attnum) from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped))) from pg_class c where c.relnamespace='public'::regnamespace and c.relname in ('procurement_public_captures','procurement_capture_bodies','procurement_capture_reads')),
+ 'constraints',(select jsonb_agg(jsonb_build_object('table',c.conrelid::regclass::text,'name',c.conname,'definition',pg_get_constraintdef(c.oid))) from pg_constraint c where c.conrelid in (select oid from pg_class where relnamespace='public'::regnamespace and relname in ('procurement_public_captures','procurement_capture_bodies'))),
+ 'indexes',(select jsonb_agg(to_jsonb(i)) from pg_indexes i where schemaname='public' and tablename in ('procurement_public_captures','procurement_capture_bodies')),
+ 'policies',(select jsonb_agg(to_jsonb(p)) from pg_policies p where schemaname='public' and tablename in ('procurement_public_captures','procurement_capture_bodies')),
+ 'functions',(select jsonb_agg(jsonb_build_object('name',proname,'definition',pg_get_functiondef(oid),'acl',proacl)) from pg_proc where pronamespace='public'::regnamespace and proname in ('store_procurement_capture','procurement_capture_inline_writes','backfill_procurement_capture_bodies','rewrite_procurement_capture_inline','record_procurement_browser_capture','procurement_export_public_captures')),
+ 'coverage','Affected capture schema, grants and functions only; data is in the separately verified encrypted capture archive. Not a whole-project backup.') as capture_catalog;
+commit;
+'@
+ $rows=Invoke-RestMethod -Method Post -Uri ($base+'/database/query') -Headers $headers -ContentType 'application/json' -Body (@{query=$sql;read_only=$true}|ConvertTo-Json) -TimeoutSec 60
+ $bytes=[Text.Encoding]::UTF8.GetBytes(($rows|ConvertTo-Json -Depth 100))
+ $path=Join-Path $backupRoot ('capture-catalog-'+[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfff')+'.json.dpapi')
+ [IO.File]::WriteAllBytes($path,[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))
+ $restored=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($path),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+ if([Convert]::ToBase64String($restored) -cne [Convert]::ToBase64String($bytes)){throw 'Capture catalog recovery mismatch'}
+ @{file=[IO.Path]::GetFileName($path);encrypted_byte_recovery=$true;data_export_required=$true;complete_project_backup=$false}|ConvertTo-Json
+ exit
+}
 if ($CaptureInventory) {
+ $shape=Invoke-RestMethod -Method Post -Uri ($base+'/database/query') -Headers $headers -ContentType 'application/json' -Body (@{query="begin read only;select to_regclass('public.procurement_capture_reads') is not null as hydrated,exists(select 1 from information_schema.columns where table_schema='public' and table_name='procurement_public_captures' and column_name='body_key') as shared_schema;commit;";read_only=$true}|ConvertTo-Json)
+ if($shape.shared_schema -and !$shape.hydrated){throw 'Shared capture read projection missing'}
  $sql="begin read only;select count(*) as captures,coalesce(sum((octet_length(content_base64)+7999)/8000),0) as parts,coalesce(sum(octet_length(content_base64)),0) as base64_bytes,count(distinct content_sha256) as unique_hashes,(select sum(bytes) from (select min(octet_length(content_base64)) as bytes from public.procurement_public_captures group by content_sha256) unique_bodies) as unique_body_base64_bytes from public.procurement_public_captures;commit;"
+ if($shape.hydrated){$sql=$sql.Replace('public.procurement_public_captures','public.procurement_capture_reads')}
  $stats=Invoke-RestMethod -Method Post -Uri ($base+'/database/query') -Headers $headers -ContentType 'application/json' -Body (@{query=$sql;read_only=$true}|ConvertTo-Json)
  $stats|ConvertTo-Json -Depth 6
  exit

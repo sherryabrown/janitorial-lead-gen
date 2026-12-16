@@ -1,3 +1,4 @@
+import {captureRows} from './capture-store.mjs';
 import {rows,sha} from './hosted-store.mjs';
 import {safePublicUrl} from './known-source-execution.mjs';
 
@@ -12,7 +13,7 @@ export async function requestPublicCapture(db,{requestId,sourceId,url,maxBytes,a
   const runs=await rows(db,'procurement_runs',q=>q.eq('source_id',sourceId).in('job_id',jobs.map(j=>j.id)));
   const saved=runs.filter(r=>r.detail?.state==='content_saved'&&r.detail.requested_url===url);
   if(!saved.length)return null;
-  const captures=await rows(db,'procurement_public_captures',q=>q.eq('source_id',sourceId).in('run_id',saved.map(r=>r.id)),'*',{order:'run_id'});
+  const captures=await captureRows(db,q=>q.eq('source_id',sourceId).in('run_id',saved.map(r=>r.id)),'*',{order:'run_id'});
   for(const capture of captures) {
     const run=saved.find(r=>r.id===capture.run_id),body=Buffer.from(capture.content_base64,'base64');
     const hosts=research?[new URL(capture.final_url).hostname]:allowedHosts;

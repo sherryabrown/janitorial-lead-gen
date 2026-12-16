@@ -52,7 +52,7 @@ function service() {
     procurement_request_sources: [{ source_id: ctx.source.id }],
   };
   const db = {
-    from(table) {
+    from(table) {if(table==='procurement_capture_reads')table='procurement_public_captures';
       let single = false;
       const q = {
         select: () => q,
@@ -209,6 +209,6 @@ import {countyTriggers} from '../scripts/lib/county-triggers.mjs';
 test('activity aggregates distinct counts/usage by run and bounds large relationship filters',async()=>{
  const requestIds=Array.from({length:101},(_,i)=>id(200+i)),filters=[];
  const records={procurement_triggers:[{id:id(1),target_kind:'county_scope',state:'needs_review',created_at:'2026-10-18T12:00:00Z',origin:'scheduled',schedule_id:id(2),config:{county_ids:['05119'],private:'not projected'}}],procurement_schedules:[{id:id(2),name:'Morning'}],procurement_trigger_requests:requestIds.map(request_id=>({trigger_id:id(1),request_id})),procurement_request_targets:requestIds.map((search_request_id,i)=>({id:id(400+i),search_request_id})),procurement_coverage_tasks:requestIds.map((_,i)=>({target_id:id(400+i),evidence:{run_ids:[id(999)]}})),procurement_interpretations:[{request_id:requestIds[0],is_current:true,staging_receipt:{intake_ids:['one','two']}},{request_id:requestIds[1],is_current:true,staging_receipt:{intake_ids:['one']}},{request_id:requestIds[2],is_current:false,staging_receipt:{intake_ids:['old']}}],procurement_usage_ledger:[{trigger_id:id(1),state:'completed',actual_usd:.01,usage:{input_tokens:10,output_tokens:5}}]};
- const db={from(table){let data=records[table]??[];const q={select:()=>q,order:()=>q,in(k,ids){filters.push(ids.length);data=data.filter(r=>ids.includes(r[k]));return q;},eq(k,v){data=data.filter(r=>r[k]===v);return q;},range(a,b){data=data.slice(a,b+1);return q;},then(resolve){resolve({data});}};return q;}};
+ const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';let data=records[table]??[];const q={select:()=>q,order:()=>q,in(k,ids){filters.push(ids.length);data=data.filter(r=>ids.includes(r[k]));return q;},eq(k,v){data=data.filter(r=>r[k]===v);return q;},range(a,b){data=data.slice(a,b+1);return q;},then(resolve){resolve({data});}};return q;}};
  const page=await countyTriggers({db}).list();assert.equal(page.items[0].candidate_count,2);assert.equal(page.items[0].evidence_count,1);assert.equal(page.items[0].schedule_name,'Morning');assert.equal(page.items[0].usage.input_tokens,10);assert.equal(page.items[0].usage.actual_usd,.01);assert.equal(JSON.stringify(page).includes('not projected'),false);assert.ok(Math.max(...filters)<=100);assert.ok(filters.filter(n=>n===100).length>=3);
 });

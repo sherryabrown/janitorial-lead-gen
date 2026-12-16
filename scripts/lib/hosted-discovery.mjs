@@ -1,3 +1,4 @@
+import {captureRows} from './capture-store.mjs';
 import { randomUUID } from 'node:crypto';
 import { checked,rows,one,sha } from './hosted-store.mjs';
 import { hash } from './reviewed-batch.mjs';
@@ -75,7 +76,7 @@ export async function saveDiscoveredMethod({db,project,artifacts,transport,rehea
   adapterContract({...capability,source_id:source?.id??randomUUID(),availability:'active'},source??sourceSpec);
   const evidence=capability.verification_evidence;
   if(!evidence?.run_ids?.length)throw new Error('Audited official captures required for method verification');
-  const captures=await rows(db,'procurement_public_captures',q=>q.in('run_id',evidence.run_ids),'*',{order:'run_id'});
+  const captures=await captureRows(db,q=>q.in('run_id',evidence.run_ids),'*',{order:'run_id'});
   const runs=await rows(db,'procurement_runs',q=>q.in('id',evidence.run_ids));
   if(captures.length!==evidence.run_ids.length || runs.length!==captures.length ||
     runs.some(r=>r.coverage_task_id!==taskId||r.detail?.state!=='content_saved') ||

@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -29,7 +30,7 @@ if (matched.length !== 1)
   throw new Error('One completed ARDOT opportunity task required for this request');
 const runs = await rows('procurement_runs', '*', q =>
   q.eq('coverage_task_id', matched[0].id).eq('status', 'review_required'));
-const captures = await rows('procurement_public_captures', '*', q =>
+const captures = await rows(captureReadRelation, '*', q =>
   q.in('run_id', runs.map(run => run.id)));
 const byRun = new Map(captures.map(capture => [capture.run_id, capture]));
 const summary = summarizeArdotPages(runs.map(run => ({ run, capture: byRun.get(run.id) })));

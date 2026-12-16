@@ -79,8 +79,8 @@ Deno.serve(async req=>{
     if(body.length>spec.max_bytes) result={state:'partial',reason:'Sanitized response exceeds capture bound'};
     else {
       const hash=await sha(body);
-      const {error:se}=await db.from('procurement_public_captures').insert({run_id:input.run_id,source_id:sourceId,
-        requested_url:spec.endpoint_url,final_url:spec.endpoint_url,content_type:'application/json',content_sha256:hash,content_base64:b64(body)});
+      const {error:se}=await db.rpc('store_procurement_capture',{p_capture:{run_id:input.run_id,source_id:sourceId,
+        requested_url:spec.endpoint_url,final_url:spec.endpoint_url,content_type:'application/json',content_sha256:hash,content_base64:b64(body)},p_ignore_existing:false});
       if(se)return reply({error:'Capture persistence uncertain; inspect audit before any retry',run_id:input.run_id},500);
       outcome={...detail,state:'content_saved',upstream_status:200,final_url:spec.endpoint_url,query:result.query,
         content_sha256:hash,content_type:'application/json',bytes:body.length,count:result.count,terminal:result.terminal};

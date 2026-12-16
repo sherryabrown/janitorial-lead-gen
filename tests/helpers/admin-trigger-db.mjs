@@ -1,19 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
+import {join} from 'node:path';
 export const adminMigrations=[
   '20261002000100_arkansas_municipality_routing.sql','20261002000200_known_source_execution.sql',
   '20261002000300_public_source_checks.sql','20261002000400_reconcile_known_gaps.sql',
   '20261004000100_source_gap_accountability.sql','20261004000200_ardot_known_adapter.sql',
   '20261004000300_known_source_interpretations.sql','20261005000100_known_source_workflow_repair.sql',
-  '20261007000100_hosted_procurement_workflow.sql','20261013000100_admin_county_triggers.sql','20261013000200_procurement_schedules.sql','20261013000300_procurement_scheduler_dispatch.sql','20261019000100_admin_sam_triggers.sql','20261019000200_verified_shared_source_routes.sql','20261019000300_county_public_read_reconciliation.sql','20261020000200_schedule_overview.sql','20261020000300_schedule_management_revision.sql','20261020000400_schedule_work_and_state_groups.sql','20261022000100_schedule_change_audit.sql','20261023000200_schedule_activity_read.sql','20261023000400_workflow_step_sequence_index.sql'];
-export async function adminDatabase() {
+  '20261007000100_hosted_procurement_workflow.sql','20261013000100_admin_county_triggers.sql','20261013000200_procurement_schedules.sql','20261013000300_procurement_scheduler_dispatch.sql','20261019000100_admin_sam_triggers.sql','20261019000200_verified_shared_source_routes.sql','20261019000300_county_public_read_reconciliation.sql','20261020000200_schedule_overview.sql','20261020000300_schedule_management_revision.sql','20261020000400_schedule_work_and_state_groups.sql','20261022000100_schedule_change_audit.sql','20261023000200_schedule_activity_read.sql','20261023000400_workflow_step_sequence_index.sql','20261214000100_shared_capture_bodies.sql'];
+export async function adminDatabase({migrations=adminMigrations,root=process.cwd()}={}) {
   const sql=new PGlite();
   await sql.exec(`create role anon;create role authenticated;create role service_role bypassrls;
     create schema auth;create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql as 'select null::uuid';
     create schema storage;create table storage.buckets(id text primary key,name text,public boolean);`);
-  await sql.exec(readFileSync('supabase/baselines/20260930_public_procurement.sql','utf8'));
-  for(const f of adminMigrations)await sql.exec(readFileSync('supabase/migrations/'+f,'utf8'));
+  await sql.exec(readFileSync(join(root,'supabase/baselines/20260930_public_procurement.sql'),'utf8'));
+  for(const f of migrations)await sql.exec(readFileSync(join(root,'supabase/migrations',f),'utf8'));
   return sql;
 }
 // Offline Supabase query protocol adapter over the real disposable SQL engine.

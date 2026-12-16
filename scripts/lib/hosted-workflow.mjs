@@ -1,3 +1,4 @@
+import {captureRows} from './capture-store.mjs';
 import {publishedSolicitation} from './county-solicitation-identity.mjs';
 import { auditPhase,usageSummary } from './workflow-audit.mjs';
 import { hash } from './reviewed-batch.mjs';
@@ -68,7 +69,7 @@ export function hostedWorkflow({db,project,serverKey,artifacts,aiConfig,ai=bound
     const [jobs,source,capability,runs,captures]=await Promise.all([
       rows(db,'procurement_jobs',q=>q.eq('task_id',taskId)),one(db,'procurement_sources',task.source_id),
       one(db,'procurement_source_capabilities',task.capability_id),rows(db,'procurement_runs',q=>q.in('id',runIds)),
-      rows(db,'procurement_public_captures',q=>q.in('run_id',runIds),'*',{order:'run_id'})]);
+      captureRows(db,q=>q.in('run_id',runIds),'*',{order:'run_id'})]);
     const confirmedCities=request.workflow_control?.admin_policy==='county_scope'&&request.cities_confirmed_at&&request.selected_city_ids?.length
       ?await rows(db,'procurement_geographies',q=>q.in('id',request.selected_city_ids)):[];
     return {request,task,job:jobs[0],source,capability,confirmedCities,runs:runIds.map(id=>runs.find(r=>r.id===id)),captures:runIds.map(id=>captures.find(c=>c.run_id===id))};

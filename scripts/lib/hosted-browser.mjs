@@ -1,3 +1,4 @@
+import {captureRows} from './capture-store.mjs';
 import { randomUUID } from 'node:crypto';
 import { chromium } from 'playwright';
 import { JSDOM } from 'jsdom';
@@ -64,7 +65,7 @@ export function browserService({db,sessionKey,artifacts=artifactStore(db),secret
           (attempt.failure_code&&attempt.failure_code!=='schedule_paused'||!['captured','not_saved'].includes(attempt.state));
       }))return false;
       const runs=await rows(db,'procurement_runs',q=>q.in('id',proof.run_ids));
-      const captures=await rows(db,'procurement_public_captures',q=>q.in('run_id',proof.run_ids),'*',{order:'run_id'});
+      const captures=await captureRows(db,q=>q.in('run_id',proof.run_ids),'*',{order:'run_id'});
       return runs.length===proof.run_ids.length&&captures.length===runs.length&&runs.every(run=>
         run.job_id===accepted.id&&run.source_id===cap.source_id&&run.detail?.state==='content_saved'&&
         run.detail.collector==='authenticated-browser'&&accessHash(run.detail.method_spec)===proof.method_hash&&
@@ -298,7 +299,7 @@ export function browserService({db,sessionKey,artifacts=artifactStore(db),secret
         hosted_browser_attempt:{...intent.hosted_browser_attempt,state:'captured',run_ids:pages.map(p=>p.run_id)}}})
         .eq('id',job.id).eq('updated_at',current.updated_at).select('id'));
       if(completed.length!==1)throw Error('Capture saved; reconcile checkpoint before another navigation');
-      const readback=await rows(db,'procurement_public_captures',q=>q.in('run_id',pages.map(p=>p.run_id)),'*',{order:'run_id'});
+      const readback=await captureRows(db,q=>q.in('run_id',pages.map(p=>p.run_id)),'*',{order:'run_id'});
       if(readback.length!==pages.length||!pages.every(p=>readback.some(c=>c.run_id===p.run_id&&c.source_id===cap.source_id&&
           c.content_sha256===p.content_sha256&&sha(Buffer.from(c.content_base64??'','base64'))===p.content_sha256)))
         throw Error('Capture readback requires reconciliation');
@@ -317,7 +318,7 @@ export function browserService({db,sessionKey,artifacts=artifactStore(db),secret
       // Partial writes and uncertain persistence always retain reconciliation guards.
       const [runs,captures,current]=await Promise.all([
         rows(db,'procurement_runs',q=>q.in('id',intent.hosted_browser_attempt.run_ids)),
-        rows(db,'procurement_public_captures',q=>q.in('run_id',intent.hosted_browser_attempt.run_ids),'*',{order:'run_id'}),
+        captureRows(db,q=>q.in('run_id',intent.hosted_browser_attempt.run_ids),'*',{order:'run_id'}),
         one(db,'procurement_jobs',job.id)]);
       if(resources.browser_closed&&!runs.length&&!captures.length&&failureCode!=='capture_persistence_uncertain'&&
         current?.lease_token===job.lease_token) {
@@ -343,7 +344,7 @@ export function browserService({db,sessionKey,artifacts=artifactStore(db),secret
     if(cap?.method_spec.access_handoff_id!==handoffId||!attempt?.run_ids?.length||attempt.method_hash!==accessHash(cap.method_spec))
       throw Error('Matching saved browser attempt required');
     if(job.state==='running'&&Date.parse(job.lease_until)>Date.now())throw Error('Browser attempt still leased; wait before reconciliation');
-    const runs=await rows(db,'procurement_runs',q=>q.in('id',attempt.run_ids)),captures=await rows(db,'procurement_public_captures',q=>q.in('run_id',attempt.run_ids),'*',{order:'run_id'});
+    const runs=await rows(db,'procurement_runs',q=>q.in('id',attempt.run_ids)),captures=await captureRows(db,q=>q.in('run_id',attempt.run_ids),'*',{order:'run_id'});
     if(runs.length&& (runs.length!==attempt.run_ids.length||captures.length!==runs.length||runs.some(r=>r.job_id!==job.id||
       r.detail?.state!=='content_saved'||r.source_id!==cap.source_id||accessHash(r.detail.method_spec)!==attempt.method_hash)||
       captures.some(c=>c.source_id!==cap.source_id||!runs.some(r=>r.id===c.run_id&&r.detail.content_sha256===c.content_sha256))))

@@ -1,3 +1,4 @@
+import {verifySharedCaptureStorage} from '../helpers/shared-capture-db.mjs';
 import {verifyScheduleActivity} from '../helpers/schedule-activity-db.mjs';
 import {verifyScheduleAudit} from '../helpers/schedule-audit-db.mjs';
 import {verifyReleaseRoles} from '../helpers/release-roles-db.mjs';
@@ -64,6 +65,7 @@ try {
     'supabase/migrations/20261005000700_public_source_access_handoffs.sql','supabase/migrations/20261006000100_source_access_lifecycle.sql','supabase/migrations/20261007000500_api_record_link_state.sql']) sql(readFileSync(path,'utf8'));
   sql('create schema storage; create table storage.buckets(id text primary key,name text,public boolean);');
   for(const name of adminMigrations)sql(readFileSync('supabase/migrations/'+name,'utf8'));
+  sql(readFileSync('supabase/migrations/20261214000200_shared_browser_capture.sql','utf8'));
   sql(readFileSync('supabase/migrations/20261020000100_forecast_quarter_queue.sql','utf8'));
   sql(readFileSync('supabase/migrations/20261023000100_canonical_county_lead_reads.sql','utf8'));
   const fixtures=JSON.parse(readFileSync('tests/fixtures/research/mapping.json','utf8'));
@@ -117,6 +119,7 @@ try {
   assert.equal((await api('rpc/ingest_procurement_intake',token('service_role'),intakeBody)).status,200,'Authorized server ingestion remains available');
   // New Admin persistence stays server-only, while any authenticated user can use the HTTP management layer.
   const serverToken=token('service_role');
+  {const capturePool=new pg.Pool({host:'127.0.0.1',port:dbPort,user:'postgres',database:'postgres'});try{console.log('Shared capture native acceptance:',await verifySharedCaptureStorage({sql:capturePool,api,sourceId,serverToken,userTokens:[nonMember,member]}));}finally{await capturePool.end();}}
   for(const table of ['procurement_triggers','procurement_trigger_requests','procurement_county_state_research','procurement_state_trigger_associations','procurement_workflow_steps','procurement_schedules','procurement_schedule_overview','procurement_schedule_deletion','procurement_schedule_occurrences','procurement_schedule_events','procurement_scheduler_settings','procurement_scheduler_deliveries']) {
     for(const jwt of [undefined,nonMember,member])assert.ok([401,403].includes((await api(table+'?select=*&limit=1',jwt)).status),'Private Admin table denied');
     assert.equal((await api(table+'?select=id&limit=1',serverToken)).status,200);

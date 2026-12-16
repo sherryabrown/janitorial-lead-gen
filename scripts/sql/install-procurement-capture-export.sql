@@ -1,8 +1,9 @@
--- Run ONCE in Supabase SQL Editor as postgres. This creates only an operator helper.
+-- Install/update explicitly as postgres after the shared-capture expansion.
+-- This creates only an operator helper.
 -- It does not update captures, grant app access, or belong to the release migrations.
 begin;
 
-create function public.procurement_export_public_captures(
+create or replace function public.procurement_export_public_captures(
   p_after_run_id uuid default null,
   p_after_part integer default 0,
   p_limit integer default 500
@@ -39,7 +40,7 @@ begin
       length(c.content_base64) as characters,
       (length(c.content_base64) + 7999) / 8000 as parts,
       case when c.run_id = p_after_run_id then p_after_part + 1 else 1 end as first_part
-    from public.procurement_public_captures c
+    from public.procurement_capture_reads c
     where p_after_run_id is null or c.run_id > p_after_run_id
       or (c.run_id = p_after_run_id and (length(c.content_base64) + 7999) / 8000 > p_after_part)
     order by c.run_id

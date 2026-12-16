@@ -1,3 +1,4 @@
+import {captureRow,writeCapture} from './capture-store.mjs';
 import {checked,rows,one,sha} from './hosted-store.mjs';
 import {publicUrl,planRegistry,verifyPersistence} from './research-persistence.mjs';
 import {persistRegistry} from './hosted-discovery.mjs';
@@ -110,11 +111,11 @@ export function guidedSourceResolution({db,project,artifacts,transport,rehearse,
   if(!run)run=checked(await db.from('procurement_runs').insert({source_id:c.seed_source_id,job_id:job.id,coverage_task_id:c.task_id,page_index:0,page_attempt:1,
    started_at:new Date().toISOString(),status:'partial',record_count:0,detail:{collector:'official-link-discovery',scope:'research_only',state:'request_pending',
     requested_url:url,reused_entry_artifact:entry.checkpoint.verified_artifact}}).select('*').single());
-  let saved=checked(await db.from('procurement_public_captures').select('*').eq('run_id',run.id).maybeSingle());
+  let saved=await captureRow(db,run.id);
   if(!saved){
-   checked(await db.from('procurement_public_captures').upsert({run_id:run.id,source_id:c.seed_source_id,requested_url:url,final_url:capture.final_url,
-    content_type:capture.content_type,content_sha256:capture.content_sha256,content_base64:capture.body,retrieved_at:verified.checked_at},{onConflict:'run_id',ignoreDuplicates:true}));
-   saved=checked(await db.from('procurement_public_captures').select('*').eq('run_id',run.id).single());
+   checked(await writeCapture(db,{run_id:run.id,source_id:c.seed_source_id,requested_url:url,final_url:capture.final_url,
+    content_type:capture.content_type,content_sha256:capture.content_sha256,content_base64:capture.body,retrieved_at:verified.checked_at},{ignoreExisting:true}));
+   saved=await captureRow(db,run.id,{required:true});
   }
   if(saved.content_sha256!==capture.content_sha256||sha(Buffer.from(saved.content_base64,'base64'))!==capture.content_sha256)
    throw Error('Copied entry capture readback differs');

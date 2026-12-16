@@ -1,3 +1,4 @@
+import {captureReadRelation} from './lib/capture-store.mjs';
 import { readFileSync, existsSync, writeFileSync, statSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve, sep } from 'node:path';
@@ -52,7 +53,7 @@ if (command==='capture') {
     return readFileSync(file);
   });
   const pages=validateBrowserPages(input,spec,bodies);
-  const saved=await rows('procurement_public_captures',q=>q.in('run_id',pages.map(p=>p.run_id)));
+  const saved=await rows(captureReadRelation,q=>q.in('run_id',pages.map(p=>p.run_id)));
   let receipt;
   if(saved.length) {
     if(saved.length!==pages.length || pages.some(p=>!saved.some(s=>s.run_id===p.run_id && s.source_id===h.source_id && s.content_sha256===p.content_sha256)))
@@ -70,7 +71,7 @@ if (command==='capture') {
       p_terminal:input.terminal_confirmed,p_terminal_evidence:input.terminal_evidence});
     if(error || !data)throw new Error('Browser capture transaction failed; inspect lease/audit before retry');receipt=data;
   }
-  const captures=await rows('procurement_public_captures',q=>q.in('run_id',pages.map(p=>p.run_id)));
+  const captures=await rows(captureReadRelation,q=>q.in('run_id',pages.map(p=>p.run_id)));
   if(captures.length!==pages.length)throw new Error('Browser capture readback incomplete');
   if(input.verification===true) {
     const run=(await rows('procurement_runs',q=>q.eq('id',pages[0].run_id)))[0];
@@ -95,7 +96,7 @@ if (command==='capture') {
   if(!run || run.source_id!==h.source_id || run.detail?.state!=='content_saved')
     throw new Error(`API access not verified; inspect run ${input.run_id}. ${receipt.reason ?? receipt.error ?? 'Unknown outcome'}`);
   // An existing saved run is reusable after an uncertain function response.
-  const capture=(await rows('procurement_public_captures',q=>q.eq('run_id',run.id)))[0];
+  const capture=(await rows(captureReadRelation,q=>q.eq('run_id',run.id)))[0];
   if(!capture)throw new Error('API verification capture readback failed');
   inspectApiPage(JSON.parse(Buffer.from(capture.content_base64,'base64').toString('utf8')),input.spec,0);
   if(accessHash(run.detail.method_spec)!==accessHash(input.spec) || accessHash(run.detail.query_window)!==accessHash(input.window))

@@ -15,7 +15,8 @@ test('operator capture export preserves full bytes, resumes within a capture, an
    const hash=createHash('sha256').update(bytes).digest('hex');originals.push({run,bytes,hash,base64:bytes.toString('base64')});
    await db.query("insert into procurement_public_captures values($1,'00000000-0000-4000-8000-000000000099','https://example.gov/bids','https://example.gov/bids','text/html',$2,'2026-10-30T12:00:00Z',$3)",[run,hash,bytes.toString('base64')]);
   }
-  const before=(await db.query('select * from procurement_public_captures order by run_id')).rows;
+  await db.exec(await readFile('supabase/migrations/20261214000100_shared_capture_bodies.sql','utf8'));
+  const before=(await db.query('select * from procurement_capture_reads order by run_id')).rows;
   await db.exec(await readFile('scripts/sql/install-procurement-capture-export.sql','utf8'));
   let cursor=null,part=0;const rows=[];
   // Small pages force a boundary inside a capture; a later page covers maximum-sized content.
@@ -31,7 +32,7 @@ test('operator capture export preserves full bytes, resumes within a capture, an
    const combined=pieces.map(r=>r.content_base64_part).join('');assert.equal(combined,original.base64);assert.equal(combined.length,pieces[0].content_base64_characters);
    assert.equal(createHash('sha256').update(Buffer.from(combined,'base64')).digest('hex'),original.hash);
   }
-  assert.deepEqual((await db.query('select * from procurement_public_captures order by run_id')).rows,before);
+  assert.deepEqual((await db.query('select * from procurement_capture_reads order by run_id')).rows,before);
   // A one-row page ending at the final part must advance to the next capture.
   const next=(await db.query('select * from procurement_export_public_captures($1,1,1)',[originals[0].run])).rows;
   assert.equal(next.length,1);assert.equal(next[0].run_id,originals[1].run);assert.equal(next[0].part_number,1);

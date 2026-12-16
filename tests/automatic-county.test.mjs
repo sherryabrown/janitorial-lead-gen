@@ -85,7 +85,7 @@ test('automatic saved capture advances through verification, registration and co
   const capture={run_id:'run',source_id:source.id,content_base64:body.toString('base64'),content_sha256:hash(body),retrieved_at:new Date().toISOString()};
   const data={procurement_search_requests:[{id:'request'}],procurement_coverage_tasks:[{id:'task',target_id:'target',kind:'opportunity',route_geography_id:'county'}],
     procurement_request_targets:[{id:'target',search_request_id:'request'}],procurement_sources:[source],procurement_public_captures:[capture]};
-  const db={from(table){const filters=[];const q={select:()=>q,eq:(key,value)=>{filters.push(r=>r[key]===value);return q;},
+  const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';const filters=[];const q={select:()=>q,eq:(key,value)=>{filters.push(r=>r[key]===value);return q;},
     maybeSingle:async()=>({data:data[table].find(r=>filters.every(f=>f(r)))}),single:async()=>({data:data[table].find(r=>filters.every(f=>f(r)))})};return q;}};
   const saved=new Map(),artifacts={put:async value=>{const bytes=Buffer.from(JSON.stringify(value)),id=hash(bytes);saved.set(id,bytes);return id;},get:async id=>saved.get(id)};
   const packet={seed_source_id:'source',pages:[{run_id:'run',url,requested_url:source.url,content_type:'text/html',content_sha256:hash(body),review:publicReview(body,'text/html')}],links:[]};
@@ -141,7 +141,7 @@ test('explicit retry refreshes stale captures with new indexes without discardin
       procurement_request_targets:[{id:'target',search_request_id:'request'}],procurement_jobs:[job],
       procurement_sources:[{id:'source',url}],procurement_runs:[{job_id:'job',page_index:4}],
       procurement_public_captures:[{run_id:'old-run',retrieved_at:'2020-01-01'}]};
-    const db={from(table){let update;const filters=[];
+    const db={from(table){if(table==='procurement_capture_reads')table='procurement_public_captures';let update;const filters=[];
       const result=()=>{const found=data[table].filter(row=>filters.every(f=>f(row)));if(update)found.forEach(row=>Object.assign(row,update));return {data:found};};
       const q={select:()=>q,update:value=>{update=value;return q;},eq:(key,value)=>{filters.push(row=>row[key]===value);return q;},
         in:(key,values)=>{filters.push(row=>values.includes(row[key]));return q;},range:()=>q,order:key=>{if(table==='procurement_public_captures')assert.equal(key,'run_id');return q;},
