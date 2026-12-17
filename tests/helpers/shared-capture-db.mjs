@@ -16,6 +16,31 @@ export async function verifySharedCaptureStorage({sql,api,sourceId,serverToken,u
   const read=await api('procurement_capture_reads?run_id=eq.'+runIds[0],serverToken);
   assert.equal(read.status,200);assert.equal(read.body[0].content_base64,body.toString('base64'));assert.equal('body_key' in read.body[0],false);
   assert.ok(Number.isFinite(Date.parse(read.body[0].retrieved_at)));
+  const args={p_run_id:runIds[0],p_digest:hash,p_decoded_bytes:body.length};
+  for(const jwt of [undefined,...userTokens]) {
+    assert.ok([401,403].includes((await api('rpc/read_procurement_capture_artifact',jwt,{p_digest:hash})).status));
+    assert.ok([401,403].includes((await api('rpc/register_procurement_capture_artifact',jwt,args)).status));
+    assert.ok([401,403].includes((await api('rpc/store_procurement_capture_with_artifact',jwt,{p_capture:payload(runIds[0]).p_capture,p_decoded_bytes:body.length})).status));
+  }
+  assert.ok([401,403].includes((await api('procurement_capture_artifacts?select=*',serverToken)).status));
+  const register=values=>api('rpc/register_procurement_capture_artifact',serverToken,values);
+  assert.deepEqual(await register({...args,p_decoded_bytes:1}),{status:200,body:false});
+  const aliases=await Promise.all([register(args),register({...args,p_run_id:runIds[1]})]);
+  assert.deepEqual(aliases,[{status:200,body:true},{status:200,body:true}]);
+  assert.equal((await sql.query('select count(*)::int n from procurement_capture_artifacts')).rows[0].n,1);
+  assert.deepEqual((await api('rpc/read_procurement_capture_artifact',serverToken,{p_digest:hash})).body,
+    [{content_base64:body.toString('base64'),decoded_bytes:body.length}]);
+  const atomicRun=randomUUID(),atomicBody=Buffer.from('Atomic capture artifact fixture');
+  const atomicHash=createHash('sha256').update(atomicBody).digest('hex');
+  await sql.query("insert into procurement_runs(id,source_id,started_at,status,record_count) values($1,$2,now(),'partial',0)",[atomicRun,sourceId]);
+  const atomicPayload={p_capture:{...payload(atomicRun).p_capture,content_sha256:atomicHash,content_base64:atomicBody.toString('base64')},p_decoded_bytes:1};
+  assert.equal((await api('rpc/store_procurement_capture_with_artifact',serverToken,atomicPayload)).status,400);
+  assert.equal((await sql.query('select count(*)::int n from procurement_public_captures where run_id=$1',[atomicRun])).rows[0].n,0);
+  assert.equal((await sql.query('select count(*)::int n from procurement_capture_bodies where content_sha256=$1',[atomicHash])).rows[0].n,0);
+  assert.ok([200,204].includes((await api('rpc/store_procurement_capture_with_artifact',serverToken,
+    {...atomicPayload,p_decoded_bytes:atomicBody.length})).status));
+  assert.deepEqual((await api('rpc/read_procurement_capture_artifact',serverToken,{p_digest:atomicHash})).body,
+    [{content_base64:atomicBody.toString('base64'),decoded_bytes:atomicBody.length}]);
   assert.equal((await api('rpc/store_procurement_capture',serverToken,payload(runIds[0]))).status,409);
   assert.ok([200,204].includes((await api('rpc/store_procurement_capture',serverToken,{...payload(runIds[0]),p_ignore_existing:true})).status));
   for(const [fn,args] of [['backfill_procurement_capture_bodies',{}],['rewrite_procurement_capture_inline',{p_restore:false}]])

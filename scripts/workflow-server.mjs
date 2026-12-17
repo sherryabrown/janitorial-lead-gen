@@ -13,7 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import pg from 'pg';
 import { restrictedImportPoolOptions } from './lib/restricted-import-connection.mjs';
 import {nativeRehearsal} from './lib/native-sql-rehearsal.mjs';
-import { artifactStore } from './lib/hosted-store.mjs';
+import { captureArtifactStore } from './lib/capture-artifacts.mjs';
 import { hostedWorkflow } from './lib/hosted-workflow.mjs';
 import { importJobs } from './lib/hosted-import-jobs.mjs';
 import { postgresTransport } from './lib/hosted-import.mjs';
@@ -27,7 +27,7 @@ const env=process.env;
 if(env.SUPABASE_URL!==`https://${project}.supabase.co` || !env.SUPABASE_SERVICE_ROLE_KEY)
   throw new Error('Pinned Supabase URL and server-only service key required');
 const db=createClient(env.SUPABASE_URL,env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-const artifacts=artifactStore(db);
+const artifacts=captureArtifactStore(db,env.PROCUREMENT_CAPTURE_ARTIFACTS);
 const audit=workflowAudit(db);
 let sourceResolution;
 const poolOptions=restrictedImportPoolOptions(env,project);

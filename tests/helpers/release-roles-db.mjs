@@ -81,8 +81,9 @@ export async function verifyReleaseRoles({pool,rehearsalPool,db,api,first,second
  const originalMemberships=(await pool.query('select * from procurement_members order by id')).rows;
  await pool.query(readFileSync('supabase/migrations/20261026000500_retire_procurement_members.sql','utf8'));
  assert.equal((await pool.query("select to_regclass('public.procurement_members') as name")).rows[0].name,null);
- assert.equal((await pool.query("select count(*)::int as n from pg_tables where schemaname='public' and tablename like 'procurement\\_%' escape '\\'")).rows[0].n,42,'Final purpose manifest adds only the shared capture-body table');
+ assert.equal((await pool.query("select count(*)::int as n from pg_tables where schemaname='public' and tablename like 'procurement\\_%' escape '\\'")).rows[0].n,43,'Current manifest includes shared bodies and capture artifact mappings');
  assert.ok((await pool.query("select to_regclass('public.procurement_capture_bodies') as name")).rows[0].name);
+ assert.ok((await pool.query("select to_regclass('public.procurement_capture_artifacts') as name")).rows[0].name);
  const archived=(await pool.query("select detail->'record' as record from procurement_events where event_type='legacy_procurement_membership_archived' order by detail->'record'->>'id'")).rows.map(r=>r.record);
  assert.deepEqual(archived,originalMemberships);
  assert.equal((await pool.query("select count(*)::int as n from pending_procurement_events('native-external-consumer',1000) where event_type like 'source_review_%' or event_type='legacy_procurement_membership_archived'")).rows[0].n,0);

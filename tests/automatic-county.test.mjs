@@ -4,7 +4,7 @@ import {proposeAutomaticListing,inspectAutomaticListing} from '../scripts/lib/au
 import {countyProfile,directoryWebsite,resolveOfficialDirectory,countyDirectory,municipalDirectory,municipalWebsite,municipalLookup} from '../scripts/lib/official-directory.mjs';
 import {publicDiscovery,publicReview} from '../scripts/lib/official-link-discovery.mjs';
 import {createHash} from 'node:crypto';
-import {automaticRouteAssociation,reviewedDiscoverySource} from '../scripts/lib/hosted-discovery.mjs';
+import {automaticRouteAssociation,discoveryService,reviewedDiscoverySource} from '../scripts/lib/hosted-discovery.mjs';
 import {capabilityCoversRoute} from '../scripts/lib/known-source-execution.mjs';
 import {zeroEvidence,validateZeroBasis} from '../scripts/lib/interpretation-evidence.mjs';
 const url='https://agency.example/bids';
@@ -64,6 +64,33 @@ test('directory rejects ambiguous, unrelated and unsafe websites',()=>{
   assert.equal(directoryWebsite(Buffer.from('<h2>Other County</h2><a href="https://wrong.example">www.wrong.example</a>'),countyDirectory,geo),null);
   assert.equal(directoryWebsite(Buffer.from('<h2>Saline</h2><p><a href="https://127.0.0.1/">www.local</a></p>'),countyDirectory,geo),null);
   assert.equal(directoryWebsite(Buffer.from('<h2>Saline</h2><p><a href="https://a.example/">www.a.example</a><a href="https://b.example/">www.b.example</a></p>'),countyDirectory,geo),null);
+});
+
+test('hosted directory stores one complete packet for both blocked and resolved evidence',async()=>{
+  for(const found of [true,false]) {
+    const county={id:'county',name:'Saline',kind:'county',state_code:'AR',source_active:true};
+    const data={procurement_coverage_tasks:[{target_id:'target',route_geography_id:county.id}],
+      procurement_request_targets:[{search_request_id:'request'}],procurement_geographies:[county],
+      procurement_sources:found?[{url:'https://county.example/'},{url:'https://county.example/'}]:[],
+      procurement_source_capabilities:[],procurement_search_requests:[]};
+    const db={from(table){
+      return {select(){return this;},eq(){return this;},order(){return this;},
+        maybeSingle:async()=>({data:data[table][0]}),range:async()=>({data:data[table]})};
+    }};
+    const saved=[];
+    const service=discoveryService({db,collect(){},transport:{},rehearse(){},
+      artifacts:{put:async value=>{saved.push(value);return 'private-packet';}},
+      fetcher:async request=>new Response(request===countyDirectory
+        ?'<div class="county"><a href="/counties/observed/">Saline</a></div>'
+        :found?'<h2>Saline</h2><h3><a href="http://county.example/">www.county.example</a></h3>':'<h2>Saline</h2>',
+      {headers:{'content-type':'text/html'}})});
+    const checkpoint={stage:'discovery_resolve',task_id:'task'};
+    await service.step({search_request_id:'request'},checkpoint,async state=>assert.equal(state,'blocked'));
+    assert.equal(checkpoint.directory_artifact,'private-packet');
+    assert.equal(saved.length,1);
+    assert.equal(saved[0].state,found?'resolved':'blocked');
+    assert.equal(saved[0].pages.length,2);
+  }
 });
 
 test('a city absent from the municipal website directory resolves through its authoritative county without guessed domains',async()=>{

@@ -313,9 +313,14 @@ export function publicDiscovery({db,artifacts,persist,reconcileHandoffs,resolveS
           scope:'research_only',state:capture.state,reason:capture.reason,requested_url:url}}).eq('id',run.id));
         c.blocker=capture.reason;await finish(job,c,save);return;
       }
-      await artifacts.put(capture.body);
-      checked(await writeCapture(db,{run_id:run.id,source_id:source.id,requested_url:url,final_url:capture.final_url,
-        content_type:capture.content_type,content_sha256:capture.content_sha256,content_base64:capture.body.toString('base64'),...(capture.reused_run_id?{retrieved_at:capture.retrieved_at}:{})}));
+      const record={run_id:run.id,source_id:source.id,requested_url:url,final_url:capture.final_url,
+        content_type:capture.content_type,content_sha256:capture.content_sha256,content_base64:capture.body.toString('base64'),...(capture.reused_run_id?{retrieved_at:capture.retrieved_at}:{})};
+      if(artifacts.saveCapture) {
+        await artifacts.saveCapture(record,capture.body);
+      } else {
+        await artifacts.put(capture.body);
+        checked(await writeCapture(db,record));
+      }
       checked(await db.from('procurement_runs').update({status:'review_required',finished_at:new Date().toISOString(),detail:{collector:'official-link-discovery',scope:'research_only',
         state:'content_saved',requested_url:url,final_url:capture.final_url,content_sha256:capture.content_sha256,upstream_status:200,
         redirects:capture.redirects,...(capture.reused_run_id?{reused_run_id:capture.reused_run_id}:{})}}).eq('id',run.id));

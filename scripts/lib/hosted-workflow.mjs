@@ -153,7 +153,9 @@ export function hostedWorkflow({db,project,serverKey,artifacts,aiConfig,ai=bound
       rows(db,'procurement_coverage_tasks',q=>q.eq('id',packet.task_id)),rows(db,'procurement_intake_items',q=>q.eq('source_id',packet.source_id))]);
     const before={project_ref:project,procurement_sources:sources,procurement_search_requests:requests,
       procurement_request_sources:associations,procurement_request_targets:targets,procurement_coverage_tasks:tasks,procurement_intake_items:intakes};
-    const paths=Object.fromEntries(await Promise.all(packet.pages.map(async p=>[p.run_id,await artifacts.put(p.body)])));
+    const paths=Object.fromEntries(await Promise.all(packet.pages.map(async p=>[
+      p.run_id,await (artifacts.putCapture?artifacts.putCapture(p.run_id,p.body):artifacts.put(p.body)),
+    ])));
     const {manifest,receipt}=planInterpretationIntake(packet,result,before,paths,{verifiedSupporting:true});
     const items=manifest.rows.map(d=>d.row);
     if(!items.length)return receipt;

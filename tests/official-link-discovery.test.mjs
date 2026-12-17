@@ -82,6 +82,49 @@ test('saved definitive discovery failure becomes source attention without anothe
  }
 });
 
+test('discovery uses the durable capture path without uploading a second raw file, and stops on uncertainty',async()=>{
+ for(const uncertain of [false,true]){
+  let prior,capture,fetches=0;
+  const db={from(table){
+   let single=false;
+   const q={select(){return this;},eq(){return this;},order(){return this;},range(){return this;},
+    single(){single=true;return this;},maybeSingle(){single=true;return this;},
+    insert(value){prior={...value,id:run};return this;},
+    update(value){Object.assign(prior,value);return this;},
+    then(resolve,reject){
+     const data=table==='procurement_sources'?[{id:source,url}]
+       :table==='procurement_runs'?(prior?[prior]:[]):capture?[capture]:[];
+     return Promise.resolve({data:single?data[0]:data}).then(resolve,reject);
+    }};
+   return q;
+  }};
+  const body=Buffer.from('<main><a href="/bid/fixture">Current bid fixture</a></main>');
+  const service=publicDiscovery({db,artifacts:{
+   put:async()=>{throw Error('Unexpected duplicate raw upload');},
+   saveCapture:async(record,bytes)=>{
+    assert.deepEqual(bytes,body);
+    if(uncertain)throw Error('Uncertain save');
+    capture=record;
+   },
+  },resolveHost:async()=>[{address:'8.8.8.8',family:4}],fetcher:async()=>{
+   fetches++;
+   return new Response(body,{headers:{'content-type':'text/html'}});
+  }});
+  const c={stage:'discovery_capture',seed_source_id:source,queue:[url],visited:[],run_ids:[],links:[]};
+  const step=()=>service.step({id:'job',search_request_id:'request'},c,async()=>{});
+  if(uncertain){
+   await assert.rejects(step,/Uncertain save/);
+   await assert.rejects(step,/reconciliation/);
+   assert.equal(prior.detail.state,'request_pending');
+  }else{
+   await step();
+   assert.deepEqual(c.run_ids,[run]);
+   assert.equal(prior.detail.state,'content_saved');
+  }
+  assert.equal(fetches,1);
+ }
+});
+
 test('private research handoffs replay without duplicate history or resetting access progress',async()=>{
  const {input}=fixture();let writes=0;
  const saved=structuredClone(input.handoffs[0]);

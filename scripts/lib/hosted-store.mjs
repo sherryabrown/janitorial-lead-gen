@@ -66,6 +66,9 @@ export function decryptSession(bytes,key,identity) {
   decipher.setAAD(Buffer.from(identity));decipher.setAuthTag(bytes.subarray(12,28));
   return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]);
 }
+export class MissingArtifact extends Error {
+  constructor() { super('Private artifact unavailable'); }
+}
 export function artifactStore(db) {
   const bucket=db.storage.from('procurement-private');
   return {
@@ -82,7 +85,12 @@ export function artifactStore(db) {
     async get(path) {
       if(!/^artifacts\/[a-f0-9]{64}$/.test(path))throw new Error('Invalid private artifact reference');
       const {data,error}=await bucket.download(path);
-      if(error)throw new Error('Private artifact unavailable');
+      if(error) {
+        const status=Number(error.status);
+        const missing=error.code?error.code==='NoSuchKey':status===404||Number(error.statusCode)===404;
+        if(missing&&[400,404].includes(status))throw new MissingArtifact();
+        throw new Error('Private artifact unavailable');
+      }
       const bytes=Buffer.from(await data.arrayBuffer());
       if(sha(bytes)!==path.slice(10))throw new Error('Private artifact hash changed');
       return bytes;

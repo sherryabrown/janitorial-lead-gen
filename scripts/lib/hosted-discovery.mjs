@@ -173,7 +173,7 @@ async function resolveDiscoverySeed({db,project,artifacts,transport,rehearse,req
   }
   const parents=geo.kind==='municipality'?await rows(db,'procurement_place_counties',q=>q.eq('place_id',geo.id),'county_id',{order:'county_id'}):[];
   const countyReferences=parents.length?await rows(db,'procurement_geographies',q=>q.in('id',parents.map(p=>p.county_id))):[];
-  const resolved=await resolveOfficialDirectory(geo,{fetcher,countyReferences,capture:e=>artifacts.put(e)});
+  const resolved=await resolveOfficialDirectory(geo,{fetcher,countyReferences});
   const directoryArtifact=await artifacts.put(resolved);
   if(resolved.state!=='resolved')return {...resolved,pages:undefined,directory_artifact:directoryArtifact};
   const sources=await rows(db,'procurement_sources'),requests=await rows(db,'procurement_search_requests',q=>q.eq('id',requestId));
